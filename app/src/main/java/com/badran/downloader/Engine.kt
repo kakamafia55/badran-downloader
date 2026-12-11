@@ -101,6 +101,9 @@ object Engine {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
         cookieOption(url, request)
+        if (Repo.platformOf(url) == "TikTok") {
+            request.addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
+        }
         request.addOption("-J")
 
         val response = try {
@@ -182,6 +185,12 @@ object Engine {
             request.addOption("--no-playlist")
             request.addOption("--no-mtime")
             cookieOption(url, request)
+            if (Repo.platformOf(url) == "TikTok") {
+                request.addOption(
+                    "--extractor-args",
+                    "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com"
+                )
+            }
             request.addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
             when {
                 audio -> {

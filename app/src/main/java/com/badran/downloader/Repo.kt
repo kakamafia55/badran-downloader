@@ -38,7 +38,8 @@ object Repo {
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items
 
-    private val worker = Executors.newSingleThreadExecutor()
+    /** Two downloads run side by side; the rest wait their turn. */
+    private val worker = Executors.newFixedThreadPool(2)
 
     fun outputDir(ctx: Context): File =
         File(ctx.getExternalFilesDir(null), "Badran").apply { if (!exists()) mkdirs() }
