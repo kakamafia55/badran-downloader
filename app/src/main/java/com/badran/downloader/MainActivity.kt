@@ -1,5 +1,6 @@
 package com.badran.downloader
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -57,8 +58,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.graphics.Bitmap
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +89,7 @@ import com.badran.downloader.ui.Violet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
 
@@ -137,7 +146,8 @@ private fun AppRoot(initialUrl: String?) {
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<MediaFormat?>(null) }
     var audioOnly by remember { mutableStateOf(false) }
-    var engineVersion by remember { mutableStateOf(Engine.engineVersion()) }
+    var engineVersion by remember { mutableStateOf("…") }
+    var browserOpen by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
@@ -159,14 +169,22 @@ private fun AppRoot(initialUrl: String?) {
         error = null
         info = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                if (Engine.needsEngineRefresh(ctx)) {
-                    runCatching { Engine.updateEngine() }
-                    Engine.markEngineChecked(ctx)
+            val result = withTimeoutOrNull(120_000L) {
+                withContext(Dispatchers.IO) {
+                    runCatching { Engine.ensureReady(ctx) }
+                    if (Engine.needsEngineRefresh(ctx)) {
+                        runCatching { Engine.updateEngine() }
+                        Engine.markEngineChecked(ctx)
+                    }
+                    runCatching { Engine.probe(link) }
                 }
-                runCatching { Engine.probe(link) }
             }
             loading = false
+            if (result == null) {
+                error = "The platform took too long to answer. Check your internet and try again."
+                errorDetail = null
+                return@launch
+            }
             result.onSuccess { found ->
                 if (Repo.isYouTube(link)) {
                     error = "YouTube doesn't allow other apps to download its videos. Open it in YouTube instead."
@@ -176,7 +194,7 @@ private fun AppRoot(initialUrl: String?) {
                     audioOnly = false
                 }
             }
-            engineVersion = Engine.engineVersion()
+            engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
             result.onFailure {
                 error = it.message ?: "Couldn't read this link"
                 errorDetail = (it as? EngineError)?.detail
@@ -186,18 +204,22 @@ private fun AppRoot(initialUrl: String?) {
     }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
+        val prepared = withContext(Dispatchers.IO) {
+            runCatching { Engine.ensureReady(ctx) }
             if (Engine.needsEngineRefresh(ctx)) {
                 runCatching { Engine.updateEngine() }
                 Engine.markEngineChecked(ctx)
             }
-            connected = listOfNotNull(
+            listOfNotNull(
                 "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
                 "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
             )
-            pendingUpdate = runCatching { Updater.availableUpdate(ctx) }.getOrNull()
         }
-        engineVersion = Engine.engineVersion()
+        connected = prepared
+        engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
+        pendingUpdate = withContext(Dispatchers.IO) {
+            runCatching { Updater.availableUpdate(ctx) }.getOrNull()
+        }
     }
 
     LaunchedEffect(initialUrl) {
@@ -215,6 +237,7 @@ private fun AppRoot(initialUrl: String?) {
             val route = when {
                 nowPlaying != null -> "player"
                 platformLogin != null -> "login"
+                browserOpen -> "browser"
                 current != null -> "result"
                 tab == 0 -> "home"
                 tab == 1 -> "downloads"
@@ -242,6 +265,15 @@ private fun AppRoot(initialUrl: String?) {
                             onBack = { loginPlatform = null }
                         )
                     }
+
+                    "browser" -> BrowserScreen(
+                        startUrl = url,
+                        onDownload = { link ->
+                            browserOpen = false
+                            probe(link)
+                        },
+                        onBack = { browserOpen = false }
+                    )
 
                     "result" -> current?.let { c ->
                         ResultScreen(
@@ -287,7 +319,8 @@ private fun AppRoot(initialUrl: String?) {
                         updateStatus = updateStatus,
                         errorDetail = errorDetail,
                         showErrorDetail = showErrorDetail,
-                        onToggleDetails = { showErrorDetail = !showErrorDetail }
+                        onToggleDetails = { showErrorDetail = !showErrorDetail },
+                        onOpenBrowser = { browserOpen = true }
                     )
 
                     "downloads" -> DownloadsScreen(items, onPlay = { playing = it })
@@ -485,7 +518,8 @@ private fun HomeScreen(
     updateStatus: String?,
     errorDetail: String?,
     showErrorDetail: Boolean,
-    onToggleDetails: () -> Unit
+    onToggleDetails: () -> Unit,
+    onOpenBrowser: () -> Unit
 ) {
     Column(
         Modifier
@@ -497,17 +531,56 @@ private fun HomeScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(BrandBrush),
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Surface1)
+                    .border(1.dp, BrandBrush, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Canvas(Modifier.size(17.dp)) {
+                    val w = size.width
+                    val cx = w / 2f
+                    val stroke = w * 0.115f
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(cx, w * 0.12f),
+                        end = Offset(cx, w * 0.60f),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(w * 0.26f, w * 0.42f),
+                        end = Offset(cx, w * 0.66f),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(w * 0.74f, w * 0.42f),
+                        end = Offset(cx, w * 0.66f),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Violet,
+                        start = Offset(w * 0.16f, w * 0.88f),
+                        end = Offset(w * 0.84f, w * 0.88f),
+                        strokeWidth = stroke * 0.85f,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(12.dp))
             Column {
-                Text("Badran", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
-                Text("Downloader", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+                Text("Badran", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Text(
+                    "DOWNLOADER",
+                    fontSize = 9.sp,
+                    color = TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
             }
         }
 
@@ -567,6 +640,16 @@ private fun HomeScreen(
                 fontSize = 11.sp,
                 color = TextMuted,
                 fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onOpenBrowser, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Browse inside the app",
+                color = Violet,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
             )
         }
 
@@ -857,8 +940,8 @@ private fun DownloadsScreen(list: List<DownloadItem>, onPlay: (DownloadItem) -> 
         LazyColumn {
             items(list) { item ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).clickable { if (item.path != null) onPlay(item) }) { DownloadRow(item) }
-                    if (item.status == DStatus.DONE && item.path != null) {
+                    Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
+                    if (item.status == DStatus.DONE) {
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = "Open",
@@ -928,6 +1011,32 @@ private fun SettingsScreen(
             fontSize = 10.5.sp,
             lineHeight = 16.sp
         )
+
+        Spacer(Modifier.height(22.dp))
+        val ctx = LocalContext.current
+        var diag by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) { diag = withContext(Dispatchers.IO) { Diag.tail(ctx, 30) } }
+        Text("Diagnostics", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (diag.isBlank()) "No freezes or crashes recorded." else diag,
+            color = Color(0xFF7E849C),
+            fontSize = 9.sp,
+            lineHeight = 13.sp,
+            maxLines = 18,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("diagnostics", diag.ifBlank { "no diagnostics" }))
+            }) {
+                Text("Copy log", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = { Diag.clear(ctx); diag = "" }) {
+                Text("Clear", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -960,6 +1069,82 @@ private fun SettingRow(title: String, subtitle: String, action: String, onClick:
     }
 }
 
+
+
+@Composable
+private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack: () -> Unit) {
+    var address by remember { mutableStateOf(startUrl) }
+    var currentUrl by remember { mutableStateOf(startUrl) }
+    var web by remember { mutableStateOf<WebView?>(null) }
+
+    fun normalize(input: String): String {
+        val t = input.trim()
+        return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://" + t
+    }
+
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onBack) {
+                Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Violet,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                    focusedContainerColor = Surface1,
+                    unfocusedContainerColor = Surface1,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain
+                )
+            )
+            TextButton(onClick = { web?.loadUrl(normalize(address)) }) {
+                Text("Go", color = Violet, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, u: String?, favicon: Bitmap?) {
+                            if (u != null) currentUrl = u
+                        }
+
+                        override fun onPageFinished(view: WebView?, u: String?) {
+                            if (u != null) {
+                                currentUrl = u
+                                address = u
+                            }
+                        }
+                    }
+                    loadUrl(normalize(startUrl))
+                    web = this
+                }
+            }
+        )
+
+        Button(
+            onClick = { onDownload(currentUrl) },
+            colors = ButtonDefaults.buttonColors(containerColor = Violet),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(14.dp)
+        ) {
+            Text("Download this page", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
 
 @Composable
 private fun QualitySheet(

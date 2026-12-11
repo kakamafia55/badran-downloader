@@ -2,39 +2,31 @@ package com.badran.downloader
 
 import android.app.Application
 import android.util.Log
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
 
 class BadranApp : Application() {
     override fun onCreate() {
         super.onCreate()
         BadranAppHolder.ctx = applicationContext
-        try {
-            YoutubeDL.getInstance().init(this)
-        } catch (t: Throwable) {
-            Log.e(TAG, "yt-dlp engine init failed", t)
-        }
-        try {
-            FFmpeg.getInstance().init(this)
-        } catch (t: Throwable) {
-            Log.e(TAG, "ffmpeg init failed", t)
-        }
-        runCatching { Repo.load(this) }
+        Diag.install(this)
+        Diag.watchMainThread(this)
+        // Everything heavy (yt-dlp, ffmpeg, saved downloads) is prepared off the main thread.
+        Thread({
+            runCatching { Repo.load(this) }
+            runCatching { Engine.ensureReady(this) }
+        }, "badran-warmup").apply { isDaemon = true }.start()
     }
 
     companion object {
         private const val TAG = "BadranApp"
         val engineReady: Boolean
-            get() = try {
-                YoutubeDL.getInstance().version(BadranAppHolder.ctx)
-                true
-            } catch (t: Throwable) {
-                false
-            }
+            get() = runCatching { Engine.engineVersion() }.getOrDefault("unavailable") != "unavailable"
     }
 }
 
 /** Set from BadranApp.onCreate so helpers can reach a context without leaking an Activity. */
 object BadranAppHolder {
+    @Volatile
     lateinit var ctx: android.content.Context
+    val ready: Boolean
+        get() = ::ctx.isInitialized
 }

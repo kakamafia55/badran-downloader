@@ -1,6 +1,10 @@
 package com.badran.downloader
 
+import android.content.Context
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import android.content.Context
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
@@ -28,6 +32,26 @@ data class MediaInfo(
 class EngineError(val friendly: String, val detail: String) : Exception(friendly)
 
 object Engine {
+
+    @Volatile
+    private var engineReady = false
+    private val readyLock = Any()
+
+    /**
+     * Unpacks yt-dlp and ffmpeg. Both are slow the first time after an install, so this must
+     * only ever run on a background thread; every entry point below calls it.
+     */
+    fun ensureReady(ctx: Context) {
+        if (engineReady) return
+        synchronized(readyLock) {
+            if (engineReady) return
+            val started = System.currentTimeMillis()
+            YoutubeDL.getInstance().init(ctx)
+            runCatching { FFmpeg.getInstance().init(ctx) }
+            engineReady = true
+            Diag.write(ctx, "ENGINE", "ready in " + (System.currentTimeMillis() - started) + "ms")
+        }
+    }
 
     private fun friendlyMessage(raw: String, platform: String): String {
         val lower = raw.lowercase()
@@ -69,6 +93,7 @@ object Engine {
 
     /** Reads what the link actually offers. Throws EngineError with a human message. */
     fun probe(url: String): MediaInfo {
+        runCatching { ensureReady(BadranAppHolder.ctx) }
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
         cookieOption(url, request)
@@ -143,6 +168,7 @@ object Engine {
         processId: String,
         onProgress: (Float, Long) -> Unit
     ): File {
+        runCatching { ensureReady(BadranAppHolder.ctx) }
         if (!outDir.exists()) outDir.mkdirs()
         val before = outDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
 
@@ -234,6 +260,7 @@ object Engine {
     }
 
     fun updateEngine(): String {
+        ensureReady(BadranAppHolder.ctx)
         YoutubeDL.getInstance().updateYoutubeDL(BadranAppHolder.ctx, YoutubeDL.UpdateChannel.STABLE)
         return engineVersion()
     }
