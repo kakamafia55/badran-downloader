@@ -2,16 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.8"
+    const val VERSION = "1.3.9"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.8" -> listOf(
-            "Share links (instagram.com/share, vm.tiktok.com) now open the real post, even when the platform only jumps to it in a browser." to
-                "لينكات الشير (instagram.com/share و vm.tiktok.com) بتوصل للبوست الحقيقي، حتى لو المنصة بتنقل له جوه المتصفح بس.",
+        version == "1.3.9" -> listOf(
+            "Share links are followed to the real post with a plain web request only - the app never opens the platform inside itself." to
+                "لينكات الشير بتتوصل للبوست الحقيقي بطلب ويب عادي بس - التطبيق مش بيفتح المنصة جوه نفسه أبدًا.",
             "Copyright line at the end of Settings, with the year taken from the phone." to
                 "سطر حقوق النشر في آخر الإعدادات، والسنة بتتقرأ من تاريخ الموبايل.",
             "Sharing fixed: videos are sent as real mp4 video, so Instagram, WhatsApp and stories accept them." to
