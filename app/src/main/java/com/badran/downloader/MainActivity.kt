@@ -155,6 +155,7 @@ private fun AppRoot(initialUrl: String?) {
     var audioOnly by remember { mutableStateOf(false) }
     var engineVersion by remember { mutableStateOf("…") }
     var browserOpen by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(listOf<String>()) }
     var saveFolder by remember { mutableStateOf<String?>(null) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -196,7 +197,6 @@ private fun AppRoot(initialUrl: String?) {
     var errorDetail by remember { mutableStateOf<String?>(null) }
     var showErrorDetail by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<DownloadItem?>(null) }
-    var connected by remember { mutableStateOf(listOf<String>()) }
 
     fun probe(target: String) {
         val link = firstUrl(target)
