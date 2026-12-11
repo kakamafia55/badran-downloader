@@ -10,22 +10,22 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Checks the GitHub release feed for a newer build, downloads the APK and hands it to
- * Android's package installer. The install itself always needs the user's tap on the
- * system confirmation dialog - there is no silent install path on Android.
+ * Checks the GitHub release feed for a newer build, downloads the APK when the user taps
+ * Update, and hands it to Android's package installer. The install itself always needs the
+ * user's tap on the system confirmation dialog - there is no silent install path on Android.
  */
 object Updater {
 
     private const val REPO = "kakamafia55/badran-downloader"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
 
-    data class Release(val version: String, val apkUrl: String?)
+    data class Release(val version: String, val apkUrl: String, val sizeBytes: Long)
 
     fun installedVersion(ctx: Context): String = runCatching {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0"
     }.getOrDefault("0")
 
-    fun latest(): Release? {
+    private fun latest(): Release? {
         val conn = (URL(API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 15000
@@ -37,19 +37,15 @@ object Updater {
             val body = conn.inputStream.bufferedReader().readText()
             val json = JSONObject(body)
             val tag = json.optString("tag_name").removePrefix("v")
-            val assets = json.optJSONArray("assets")
-            var apk: String? = null
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.optJSONObject(i) ?: continue
-                    val name = a.optString("name")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apk = a.optString("browser_download_url")
-                        break
-                    }
+            val assets = json.optJSONArray("assets") ?: return null
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                val name = a.optString("name")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    return Release(tag, a.optString("browser_download_url"), a.optLong("size"))
                 }
             }
-            Release(tag, apk)
+            null
         } catch (t: Throwable) {
             null
         } finally {
@@ -69,39 +65,39 @@ object Updater {
         return false
     }
 
-    /** Returns a short status line for the UI. */
-    fun checkAndInstall(ctx: Context, onStatus: (String) -> Unit): Boolean {
-        val release = latest() ?: return false
-        val local = installedVersion(ctx)
-        if (!isNewer(release.version, local)) return false
-        val apkUrl = release.apkUrl ?: return false
-        onStatus("Update ${release.version} found, downloading…")
-        val target = File(ctx.getExternalFilesDir(null), "update-${release.version}.apk")
-        try {
-            download(apkUrl, target)
-        } catch (t: Throwable) {
-            onStatus("Update download failed")
-            return false
-        }
-        onStatus("Downloaded. Android will ask you to confirm the install.")
-        install(ctx, target)
-        return true
+    /** Returns the newer release, or null when the installed build is current. */
+    fun availableUpdate(ctx: Context): Release? {
+        val release = latest() ?: return null
+        if (release.apkUrl.isBlank()) return null
+        return if (isNewer(release.version, installedVersion(ctx))) release else null
     }
 
-    private fun download(url: String, target: File) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+    fun download(apkUrl: String, target: File, onProgress: (Int) -> Unit) {
+        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 30000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "BadranDownloader")
         }
+        val total = conn.contentLength.toLong()
+        var read = 0L
         conn.inputStream.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
+            target.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n <= 0) break
+                    output.write(buffer, 0, n)
+                    read += n
+                    if (total > 0) onProgress(((read * 100) / total).toInt())
+                }
+            }
         }
         conn.disconnect()
+        onProgress(100)
     }
 
-    private fun install(ctx: Context, apk: File) {
+    fun installApk(ctx: Context, apk: File) {
         val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -109,4 +105,7 @@ object Updater {
         }
         runCatching { ctx.startActivity(intent) }
     }
+
+    fun targetFile(ctx: Context, version: String): File =
+        File(ctx.getExternalFilesDir(null), "update-$version.apk")
 }

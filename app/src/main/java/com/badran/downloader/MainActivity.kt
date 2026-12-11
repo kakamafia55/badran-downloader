@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.badran.downloader.ui.BadranTheme
 import com.badran.downloader.ui.BrandBrush
@@ -137,6 +138,9 @@ private fun AppRoot(initialUrl: String?) {
     var engineVersion by remember { mutableStateOf(Engine.engineVersion()) }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
+    var updatePhase by remember { mutableStateOf("idle") }
+    var updateProgress by remember { mutableStateOf(0) }
     var showQuality by remember { mutableStateOf(false) }
     var showPlatforms by remember { mutableStateOf(false) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
@@ -188,7 +192,7 @@ private fun AppRoot(initialUrl: String?) {
                 "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
                 "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
             )
-            runCatching { Updater.checkAndInstall(ctx) { msg -> updateStatus = msg } }
+            pendingUpdate = runCatching { Updater.availableUpdate(ctx) }.getOrNull()
         }
         engineVersion = Engine.engineVersion()
     }
@@ -300,6 +304,115 @@ private fun AppRoot(initialUrl: String?) {
             }
         }
         BottomBar(tab) { tab = it }
+    }
+
+    val release = pendingUpdate
+    if (release != null) {
+        Dialog(onDismissRequest = { if (updatePhase != "downloading") pendingUpdate = null }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Surface1)
+                    .padding(20.dp)
+            ) {
+                Text("Update available", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Badran Downloader " + release.version + " · " + formatSize(release.sizeBytes),
+                    fontSize = 12.sp,
+                    color = TextMuted,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(14.dp))
+                when (updatePhase) {
+                    "downloading" -> {
+                        LinearProgressIndicator(
+                            progress = { updateProgress / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = Violet,
+                            trackColor = Color.White.copy(alpha = 0.10f)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Downloading " + updateProgress + "%",
+                            fontSize = 11.sp,
+                            color = TextMuted,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    "ready" -> {
+                        Text(
+                            "Downloaded. Android will ask you to confirm the install.",
+                            fontSize = 11.5.sp,
+                            color = TextMuted,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    Updater.installApk(
+                                        ctx,
+                                        Updater.targetFile(ctx, release.version)
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) { Text("INSTALL", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
+                    }
+                    "error" -> {
+                        Text(
+                            "Couldn't download the update. Check your connection and try again.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFFFF9AAE),
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = { updatePhase = "idle" },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) { Text("TRY AGAIN", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
+                    }
+                    else -> {
+                        Button(
+                            onClick = {
+                                updatePhase = "downloading"
+                                updateProgress = 0
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            Updater.download(
+                                                release.apkUrl,
+                                                Updater.targetFile(ctx, release.version)
+                                            ) { p -> updateProgress = p }
+                                        }.isSuccess
+                                    }
+                                    updatePhase = if (ok) "ready" else "error"
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("UPDATE NOW", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { pendingUpdate = null }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Later", color = TextMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
