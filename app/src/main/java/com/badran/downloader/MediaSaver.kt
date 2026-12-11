@@ -2,29 +2,42 @@ package com.badran.downloader
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 
 /**
- * Copies a finished download into the public Downloads/Badran folder so it shows up in the
- * gallery and in file managers. Falls back to the app-private path if the copy fails.
+ * Copies a finished download into the shared Download/Badran folder through MediaStore so
+ * other apps can see it: the Files app shows it under Downloads and gallery apps index it
+ * because the row is created in the matching Video/Images/Audio collection.
  */
 object MediaSaver {
+
+    private const val FOLDER = "Download/Badran"
 
     fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         "mp4" -> "video/mp4"
         "webm" -> "video/webm"
         "mkv" -> "video/x-matroska"
         "3gp" -> "video/3gpp"
+        "mov" -> "video/quicktime"
         "mp3" -> "audio/mpeg"
         "m4a" -> "audio/mp4"
         "opus", "ogg" -> "audio/ogg"
+        "wav" -> "audio/wav"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
         else -> "application/octet-stream"
+    }
+
+    private fun collectionFor(mime: String) = when {
+        mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        mime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
     }
 
     fun publish(ctx: Context, src: File): String {
@@ -32,32 +45,43 @@ object MediaSaver {
         val mime = mimeOf(name)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Badran")
-                }
-                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri == null) {
-                    src.absolutePath
-                } else {
-                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                        src.inputStream().use { input -> input.copyTo(out) }
-                    }
-                    "Downloads/Badran/$name"
-                }
+                publishModern(ctx, src, name, mime)
             } else {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Badran"
-                )
-                if (!dir.exists()) dir.mkdirs()
-                val target = File(dir, name)
-                src.copyTo(target, overwrite = true)
-                target.absolutePath
+                publishLegacy(ctx, src, name)
             }
         } catch (t: Throwable) {
             src.absolutePath
         }
+    }
+
+    private fun publishModern(ctx: Context, src: File, name: String, mime: String): String {
+        val resolver = ctx.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collectionFor(mime), values) ?: return src.absolutePath
+        resolver.openOutputStream(uri)?.use { out ->
+            src.inputStream().use { input -> input.copyTo(out) }
+        }
+        val done = ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }
+        resolver.update(uri, done, null, null)
+        return FOLDER + "/" + name
+    }
+
+    private fun publishLegacy(ctx: Context, src: File, name: String): String {
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "Badran"
+        )
+        if (!dir.exists()) dir.mkdirs()
+        val target = File(dir, name)
+        src.copyTo(target, overwrite = true)
+        MediaScannerConnection.scanFile(ctx, arrayOf(target.absolutePath), null, null)
+        return target.absolutePath
     }
 }

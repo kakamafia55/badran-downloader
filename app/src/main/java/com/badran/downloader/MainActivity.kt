@@ -146,6 +146,7 @@ private fun AppRoot(initialUrl: String?) {
     var errorDetail by remember { mutableStateOf<String?>(null) }
     var showErrorDetail by remember { mutableStateOf(false) }
     var loginPlatform by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf<DownloadItem?>(null) }
     var connected by remember { mutableStateOf(listOf<String>()) }
 
     fun probe(target: String) {
@@ -208,7 +209,9 @@ private fun AppRoot(initialUrl: String?) {
         Box(Modifier.weight(1f)) {
             val current = info
             val platformLogin = loginPlatform
+            val nowPlaying = playing
             when {
+                nowPlaying != null -> PlayerScreen(item = nowPlaying, onBack = { playing = null })
                 platformLogin != null -> LoginScreen(
                     platform = platformLogin,
                     onDone = { ok ->
@@ -267,7 +270,7 @@ private fun AppRoot(initialUrl: String?) {
                     onToggleDetails = { showErrorDetail = !showErrorDetail }
                 )
 
-                tab == 1 -> DownloadsScreen(items)
+                tab == 1 -> DownloadsScreen(items, onPlay = { playing = it })
 
                 showPlatforms -> PlatformScreen(onBack = { showPlatforms = false })
 
@@ -667,10 +670,13 @@ private fun DownloadRow(item: DownloadItem) {
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                item.platform + " · " + item.quality + when (item.status) {
-                    DStatus.DONE -> " · " + formatSize(item.sizeBytes)
-                    DStatus.FAILED -> " · failed"
-                    else -> " · " + item.progress.toInt() + "%"
+                when (item.status) {
+                    DStatus.RUNNING -> item.progress.toInt().toString() + "%" +
+                        (if (item.etaSec > 0) " · " + item.etaSec + "s left" else "") +
+                        " · " + item.quality
+                    DStatus.DONE -> item.platform + " · " + item.quality + " · " + formatSize(item.sizeBytes)
+                    DStatus.FAILED -> item.platform + " · failed"
+                    else -> item.platform + " · queued"
                 },
                 fontSize = 10.5.sp,
                 color = TextMuted,
@@ -812,7 +818,7 @@ private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DownloadsScreen(list: List<DownloadItem>) {
+private fun DownloadsScreen(list: List<DownloadItem>, onPlay: (DownloadItem) -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(18.dp))
@@ -830,7 +836,7 @@ private fun DownloadsScreen(list: List<DownloadItem>) {
         LazyColumn {
             items(list) { item ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { DownloadRow(item) }
+                    Box(Modifier.weight(1f).clickable { if (item.path != null) onPlay(item) }) { DownloadRow(item) }
                     if (item.status == DStatus.DONE && item.path != null) {
                         Icon(
                             Icons.Filled.PlayArrow,
@@ -838,19 +844,7 @@ private fun DownloadsScreen(list: List<DownloadItem>) {
                             tint = TextMain,
                             modifier = Modifier
                                 .size(28.dp)
-                                .clickable {
-                                    runCatching {
-                                        ctx.startActivity(
-                                            Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(
-                                                    Uri.parse("file://" + item.path),
-                                                    if (item.audioOnly) "audio/*" else "video/*"
-                                                )
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                        )
-                                    }
-                                }
+                                .clickable { onPlay(item) }
                         )
                     } else {
                         Icon(
