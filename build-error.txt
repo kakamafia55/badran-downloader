@@ -1,9 +1,6 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/LoginScreen.kt:122:23 Unresolved reference 'Continue'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/LoginScreen.kt:122:23 Unsupported [literal prefixes and suffixes].
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/LoginScreen.kt:122:32 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/LoginScreen.kt:122:32 Function invocation 'with(...)' expected.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/LoginScreen.kt:122:37 Unsupported [literal prefixes and suffixes].
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Player.kt:53:39 Conflicting import: imported name 'TextOverflow' is ambiguous.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Player.kt:55:39 Conflicting import: imported name 'TextOverflow' is ambiguous.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -36,5 +33,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 33s
+BUILD FAILED in 26s
 14 actionable tasks: 14 executed
