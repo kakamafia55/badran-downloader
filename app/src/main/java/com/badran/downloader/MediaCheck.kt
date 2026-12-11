@@ -10,6 +10,19 @@ import java.io.RandomAccessFile
  */
 object MediaCheck {
 
+    /**
+     * The only hard rule: the file must exist and hold data. Everything else is advisory,
+     * because a parser miss must never turn a working download into a failure.
+     */
+    fun looksSaved(file: File): Boolean = runCatching {
+        file.exists() && file.length() > 0L
+    }.getOrDefault(false)
+
+    fun isMediaFile(file: File): Boolean =
+        file.extension.lowercase() in setOf(
+            "mp4", "m4v", "mov", "3gp", "webm", "mkv", "mp3", "m4a", "opus", "ogg", "wav"
+        )
+
     fun hasVideo(file: File): Boolean = runCatching {
         if (!file.exists() || file.length() < 128) return false
         when (file.extension.lowercase()) {

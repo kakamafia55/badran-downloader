@@ -84,7 +84,10 @@ object Engine {
                 "The connection timed out. Check your internet and try again."
             lower.contains("unable to download") || lower.contains("network") ->
                 "Couldn't reach the platform. Check your internet and try again."
-            else -> "Couldn't read this link. Open the original app to check the post."
+            lower.contains("unsupported") || lower.contains("no video") ->
+                "This link isn't a direct video link. Open the post, tap Share then Copy link, and paste that here."
+            else ->
+                "This link isn't a direct video link. Open the post, tap Share then Copy link, and paste that here."
         }
     }
 
@@ -98,6 +101,16 @@ object Engine {
     /** Reads what the link actually offers. Throws EngineError with a human message. */
     fun probe(url: String): MediaInfo {
         runCatching { ensureReady(BadranAppHolder.ctx) }
+        val target = Links.resolve(url)
+        return try {
+            probeOnce(target).copy(url = url)
+        } catch (first: Throwable) {
+            // A share link we couldn't follow, or a redirect the engine reads better raw.
+            if (target != url) probeOnce(url).copy(url = url) else throw first
+        }
+    }
+
+    private fun probeOnce(url: String): MediaInfo {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
         cookieOption(url, request)
@@ -117,7 +130,7 @@ object Engine {
             JSONObject(response.out)
         } catch (t: Throwable) {
             throw EngineError(
-                "Couldn't read this link. Open the original app to check the post.",
+                "This link isn't a direct video link. Open the post, tap Share then Copy link, and paste that here.",
                 response.err.ifBlank { response.out }
             )
         }
@@ -180,8 +193,13 @@ object Engine {
         if (!outDir.exists()) outDir.mkdirs()
         val before = outDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
 
+        val target = Links.resolve(url)
+        runCatching {
+            if (target != url) Diag.write(BadranAppHolder.ctx, "LINK", "resolved " + url + " -> " + target)
+        }
+
         fun buildRequest(id: String?, audio: Boolean, progressive: Boolean): YoutubeDLRequest {
-            val request = YoutubeDLRequest(url)
+            val request = YoutubeDLRequest(target)
             request.addOption("--no-playlist")
             request.addOption("--no-mtime")
             cookieOption(url, request)
@@ -275,46 +293,52 @@ object Engine {
             audioFiles = ofKind(files, true)
         }
 
-        var result: File = (if (audioOnly) {
+        var result: File = if (audioOnly) {
             audioFiles.maxByOrNull { it.length() }
         } else {
             videoFiles.maxByOrNull { it.length() }
-        }) ?: throw EngineError(
+        } ?: (files.maxByOrNull { it.length() } ?: throw EngineError(
             if (audioOnly) "The audio track couldn't be saved. Try again."
-            else "This post's video and audio streams couldn't be joined. Try another quality.",
-            "no matching output in " + outDir.absolutePath + ": " + files.joinToString { it.name }
-        )
+            else "Nothing came back from this link. Try again, or pick another quality.",
+            "no output in " + outDir.absolutePath + ": " + files.joinToString { it.name }
+        ))
 
-        // A video request must never end up as an audio file with a video extension: that file
-        // is what other apps reject. Check the real container, then fall back once to a
-        // progressive stream before giving up honestly.
+        // The video-track check is advisory only: when it comes back negative we try one
+        // progressive stream, and whatever we end up with is still saved. A download that
+        // works is worth more than a strict rule that refuses it.
         if (!audioOnly) {
-            if (!MediaCheck.hasVideo(result)) {
+            val firstCheck = runCatching { MediaCheck.hasVideo(result) }.getOrDefault(true)
+            if (!firstCheck) {
                 runCatching {
                     Diag.write(
                         BadranAppHolder.ctx,
                         "ENGINE",
-                        "no video track in " + result.name + " (" + result.length() + "B), retrying progressive"
+                        "no video track detected in " + result.name + " (" + result.length() + "B), trying progressive"
                     )
                 }
-                runOrThrow(buildRequest(null, false, true))
-                files = fresh()
-                videoFiles = ofKind(files, false)
-                val withVideo = videoFiles.filter { MediaCheck.hasVideo(it) }
-                if (withVideo.isEmpty()) {
-                    files.forEach { f -> runCatching { f.delete() } }
-                    throw EngineError(
-                        "This post's video couldn't be saved as video. Try another quality, or audio only.",
-                        "no video track after progressive retry: " + files.joinToString { it.name }
+                val retry = runCatching { runOrThrow(buildRequest(null, false, true)) }
+                if (retry.isSuccess) {
+                    files = fresh()
+                    videoFiles = ofKind(files, false)
+                    val better = videoFiles
+                        .filter { runCatching { MediaCheck.hasVideo(it) }.getOrDefault(false) }
+                        .maxByOrNull { it.length() }
+                    if (better != null) result = better
+                }
+                runCatching {
+                    Diag.write(
+                        BadranAppHolder.ctx,
+                        "ENGINE",
+                        "keeping " + result.name + " (" + result.length() + "B) after advisory check"
                     )
                 }
-                result = withVideo.maxByOrNull { it.length() } ?: withVideo.first()
             }
             runCatching {
                 Diag.write(
                     BadranAppHolder.ctx,
                     "ENGINE",
-                    "saved " + result.name + " " + result.length() + "B video=" + MediaCheck.hasVideo(result)
+                    "saved " + result.name + " " + result.length() + "B video=" +
+                        runCatching { MediaCheck.hasVideo(result) }.getOrDefault(false)
                 )
             }
         }

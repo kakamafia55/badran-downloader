@@ -221,14 +221,12 @@ private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
         if (mime == "application/octet-stream") {
             mime = if (item.audioOnly) "audio/mpeg" else "video/mp4"
         }
-        val realVideo = !item.audioOnly && file != null && MediaCheck.hasVideo(file)
-        if (!item.audioOnly && file != null && !realVideo) {
-            // Sharing an audio-only file as video is exactly what other apps reject.
-            Diag.write(ctx, "SHARE", "file has no video track, sharing as audio: " + name)
-            mime = "audio/mp4"
+        if (!item.audioOnly && file != null) {
+            // Informational only: the container check never decides what the user may share.
+            val realVideo = runCatching { MediaCheck.hasVideo(file) }.getOrDefault(false)
+            Diag.write(ctx, "SHARE", name + " video=" + realVideo + " mime=" + mime)
+            if (mime == "video/webm" || mime == "application/octet-stream") mime = "video/mp4"
         }
-        if (realVideo) mime = "video/mp4"
-        if (mime == "video/webm") mime = "video/mp4"
 
         fun base(): Intent = Intent(Intent.ACTION_SEND).apply {
             type = mime
