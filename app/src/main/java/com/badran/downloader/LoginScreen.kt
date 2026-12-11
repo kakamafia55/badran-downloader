@@ -17,6 +17,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import com.badran.downloader.ui.Ink
 import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
@@ -46,6 +48,17 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
     var lastUrl by remember { mutableStateOf(startUrl) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
+    var loadedOnce by remember { mutableStateOf(false) }
+    var webRef by remember { mutableStateOf<WebView?>(null) }
+
+    // A WebView that never reports back must not leave a silent blank screen.
+    LaunchedEffect(startUrl) {
+        delay(15000)
+        if (!loadedOnce) {
+            loading = false
+            failed = true
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Ink)) {
         Row(
@@ -97,13 +110,34 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                 trackColor = Color.White.copy(alpha = 0.08f)
             )
         }
+        if (failed) {
+            Button(
+                onClick = {
+                    failed = false
+                    loading = true
+                    loadedOnce = false
+                    webRef?.reload()
+                },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            ) { Text("TRY AGAIN", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+        }
         AndroidView(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             factory = { context: Context ->
                 WebView(context).apply {
+                    layoutParams = android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.userAgentString = settings.userAgentString
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    settings.setSupportMultipleWindows(false)
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
@@ -115,6 +149,7 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loading = false
+                            loadedOnce = true
                             if (url != null) lastUrl = url
                         }
 
@@ -129,6 +164,7 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                             }
                         }
                     }
+                    webRef = this
                     loadUrl(startUrl)
                 }
             }
