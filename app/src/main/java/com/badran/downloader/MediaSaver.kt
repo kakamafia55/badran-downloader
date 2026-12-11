@@ -71,6 +71,39 @@ object MediaSaver {
         ctx.contentResolver.openInputStream(uri)?.use { it.read() } != null
     }.getOrDefault(false)
 
+    /** Publishes an already-open stream, for files we copy out of another app's folder. */
+    fun publishStream(ctx: Context, name: String, mime: String, input: java.io.InputStream): Boolean =
+        runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "Badran"
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val target = File(dir, name)
+                target.outputStream().use { out -> input.copyTo(out) }
+                MediaScannerConnection.scanFile(ctx, arrayOf(target.absolutePath), null, null)
+                return@runCatching true
+            }
+            val resolver = ctx.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val collection = collectionFor(mime)
+            val uri = resolver.insert(collection, values) ?: return@runCatching false
+            resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null
+            )
+            true
+        }.getOrDefault(false)
+
     fun renamePublic(ctx: Context, uriString: String?, newName: String) {
         if (uriString.isNullOrBlank()) return
         runCatching {

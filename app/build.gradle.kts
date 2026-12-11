@@ -12,8 +12,8 @@ android {
         applicationId = "com.badran.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.3.1"
+        versionCode = 19
+        versionName = "1.3.2"
     }
 
     signingConfigs {
@@ -75,6 +75,10 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")

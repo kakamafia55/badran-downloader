@@ -13,6 +13,13 @@ object Prefs {
     fun themeMode(ctx: Context): String = p(ctx).getString("theme", "system") ?: "system"
     fun setThemeMode(ctx: Context, value: String) = p(ctx).edit().putString("theme", value).apply()
 
+    fun appLock(ctx: Context): Boolean = p(ctx).getBoolean("app_lock", false)
+    fun setAppLock(ctx: Context, value: Boolean) = p(ctx).edit().putBoolean("app_lock", value).apply()
+
+    fun statusTree(ctx: Context): String? = p(ctx).getString("status_tree", null)
+    fun setStatusTree(ctx: Context, value: String?) =
+        p(ctx).edit().putString("status_tree", value).apply()
+
     fun audioQuality(ctx: Context): String = p(ctx).getString("audio_quality", "Best") ?: "Best"
     fun setAudioQuality(ctx: Context, value: String) =
         p(ctx).edit().putString("audio_quality", value).apply()

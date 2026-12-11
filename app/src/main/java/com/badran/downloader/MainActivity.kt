@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -102,9 +102,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private var sharedUrl by mutableStateOf<String?>(null)
+    private var locked by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
         readShare(intent)
         AppTheme.mode.value = Prefs.themeMode(this)
         Lang.current.value = Prefs.language(this)
+        locked = Prefs.appLock(this) && lockAvailable(this)
         setContent {
             val dark = when (AppTheme.mode.value) {
                 "light" -> false
@@ -121,10 +123,19 @@ class MainActivity : ComponentActivity() {
             }
             BadranTheme(dark = dark) {
                 Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
-                    AppRoot(sharedUrl)
+                    if (locked) {
+                        LockScreen(onUnlock = { locked = false })
+                    } else {
+                        AppRoot(sharedUrl)
+                    }
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (Prefs.appLock(this) && lockAvailable(this)) locked = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -216,7 +227,10 @@ private fun AppRoot(initialUrl: String?) {
     var renameTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var storageOpen by remember { mutableStateOf(false) }
+    var statusesOpen by remember { mutableStateOf(false) }
     var audioQualityState by remember { mutableStateOf(Prefs.audioQuality(ctx)) }
+    var lockTick by remember { mutableStateOf(0) }
+    var appLockState by remember { mutableStateOf(Prefs.appLock(ctx)) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -387,6 +401,7 @@ private fun AppRoot(initialUrl: String?) {
                 nowPlaying != null -> "player"
                 browserOpen -> "browser"
                 storageOpen -> "storage"
+                statusesOpen -> "statuses"
                 current != null -> "result"
                 tab == 0 -> "home"
                 tab == 1 -> "downloads"
@@ -409,6 +424,8 @@ private fun AppRoot(initialUrl: String?) {
                             }
                         )
                     }
+
+                    "statuses" -> StatusScreen(onBack = { statusesOpen = false })
 
                     "storage" -> StorageScreen(
                         items = items,
@@ -556,6 +573,21 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         onOpenStorage = { storageOpen = true },
                         themeMode = AppTheme.mode.value,
+                        onToggleLock = {
+                            if (!appLockState && !lockAvailable(ctx)) {
+                                error = Lang.t(
+                                    "This phone has no fingerprint or screen lock set up.",
+                                    "الموبايل مافيهوش بصمة ولا قفل شاشة متسجل."
+                                )
+                            } else {
+                                Prefs.setAppLock(ctx, !appLockState)
+                                appLockState = !appLockState
+                                locked = appLockState
+                                lockTick++
+                            }
+                        },
+                        onOpenStatuses = { statusesOpen = true },
+                        appLockOn = appLockState,
                         onSignOut = { platform ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -1453,7 +1485,10 @@ private fun SettingsScreen(
     audioQuality: String,
     onCycleAudioQuality: () -> Unit,
     onOpenStorage: () -> Unit,
-    themeMode: String
+    themeMode: String,
+    onToggleLock: () -> Unit,
+    onOpenStatuses: () -> Unit,
+    appLockOn: Boolean
 ) {
     Column(
         Modifier
@@ -1500,6 +1535,22 @@ private fun SettingsScreen(
             Lang.t("MP3 bitrate for audio-only downloads", "جودة MP3 للتحميل الصوتي"),
             audioQuality,
             onCycleAudioQuality
+        )
+        SettingRow(
+            Lang.t("App lock", "قفل التطبيق"),
+            if (appLockOn) {
+                Lang.t("Fingerprint or screen lock required", "بصمة أو قفل الشاشة مطلوب")
+            } else {
+                Lang.t("Off", "مقفول")
+            },
+            if (appLockOn) Lang.t("Turn off", "اقفله") else Lang.t("Turn on", "شغّله"),
+            onToggleLock
+        )
+        SettingRow(
+            Lang.t("WhatsApp statuses", "حالات واتساب"),
+            Lang.t("Save the statuses already on this phone", "احفظ الحالات اللي على الموبايل"),
+            Lang.t("Open", "افتح"),
+            onOpenStatuses
         )
         SettingRow(
             Lang.t("Storage", "التخزين"),
