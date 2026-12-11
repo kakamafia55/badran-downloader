@@ -2054,9 +2054,37 @@ private fun SettingsScreen(
                 Text("Clear", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            Lang.t("About", "عن التطبيق"),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = TextMain
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Badran Downloader " + AppInfo.VERSION,
+            color = Color(0xFF7E849C),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            copyrightLine(),
+            color = Color(0xFF6C7189),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
         Spacer(Modifier.height(20.dp))
     }
 }
+
+/** Copyright line; the year comes from the device clock so it never goes stale. */
+private fun copyrightLine(): String =
+    "\u00A9 " + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString() +
+        " ENG-Mohamed Badran"
 
 @Composable
 private fun SettingRow(title: String, subtitle: String, action: String, onClick: () -> Unit) {
