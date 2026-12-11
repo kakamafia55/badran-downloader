@@ -60,12 +60,15 @@ jobs:
       - name: Publish build log
         if: steps.build.outcome == 'failure'
         run: |
-          { echo "gradle exit status:"; grep -E "^e: |error:|What went wrong|Execution failed" /tmp/build.log | head -80; echo "---- tail ----"; tail -30 /tmp/build.log; } > build-error.txt
+          { echo "# Build errors"; echo '```'; grep -E "^e: |error:|What went wrong|Execution failed" /tmp/build.log | head -80; echo '```'; echo "---- tail ----"; echo '```'; tail -25 /tmp/build.log; echo '```'; } > /tmp/summary.md
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          { echo "gradle errors:"; grep -E "^e: |error:|What went wrong|Execution failed" /tmp/build.log | head -80; echo "---- tail ----"; tail -30 /tmp/build.log; } > build-error.txt
           git config user.name "badran-bot"
           git config user.email "bot@badran.local"
           git add build-error.txt
           git commit -m "build error log [skip ci]" || true
-          git push || true
+          git pull --rebase origin main || true
+          git push origin HEAD:main || true
 
       - name: Stop on build failure
         if: steps.build.outcome == 'failure'
