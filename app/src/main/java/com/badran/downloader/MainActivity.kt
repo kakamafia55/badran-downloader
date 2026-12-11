@@ -152,7 +152,13 @@ private fun AppRoot(initialUrl: String?) {
         error = null
         info = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { Engine.probe(link) } }
+            val result = withContext(Dispatchers.IO) {
+                if (Engine.needsEngineRefresh(ctx)) {
+                    runCatching { Engine.updateEngine() }
+                    Engine.markEngineChecked(ctx)
+                }
+                runCatching { Engine.probe(link) }
+            }
             loading = false
             result.onSuccess { found ->
                 if (Repo.isYouTube(link)) {
@@ -162,7 +168,9 @@ private fun AppRoot(initialUrl: String?) {
                     selected = found.videoFormats.firstOrNull()
                     audioOnly = false
                 }
-            }.onFailure {
+            }
+            engineVersion = Engine.engineVersion()
+            result.onFailure {
                 error = it.message ?: "Couldn't read this link"
                 errorDetail = (it as? EngineError)?.detail
                 showErrorDetail = false
@@ -249,7 +257,10 @@ private fun AppRoot(initialUrl: String?) {
                         }
                     },
                     items = items,
-                    updateStatus = updateStatus
+                    updateStatus = updateStatus,
+                    errorDetail = errorDetail,
+                    showErrorDetail = showErrorDetail,
+                    onToggleDetails = { showErrorDetail = !showErrorDetail }
                 )
 
                 tab == 1 -> DownloadsScreen(items)
@@ -334,7 +345,10 @@ private fun HomeScreen(
     onProbe: () -> Unit,
     onPaste: () -> Unit,
     items: List<DownloadItem>,
-    updateStatus: String?
+    updateStatus: String?,
+    errorDetail: String?,
+    showErrorDetail: Boolean,
+    onToggleDetails: () -> Unit
 ) {
     Column(
         Modifier
@@ -447,7 +461,7 @@ private fun HomeScreen(
                     Text(error ?: "", color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
                     if (errorDetail != null) {
                         Spacer(Modifier.height(2.dp))
-                        TextButton(onClick = { showErrorDetail = !showErrorDetail }) {
+                        TextButton(onClick = onToggleDetails) {
                             Text(
                                 if (showErrorDetail) "Hide details" else "Details",
                                 color = Violet,
