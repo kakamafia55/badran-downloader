@@ -222,7 +222,8 @@ private fun AppRoot(initialUrl: String?) {
             }
             listOfNotNull(
                 "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
-                "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
+                "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
+                "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
             )
         }
         connected = prepared
@@ -288,7 +289,8 @@ private fun AppRoot(initialUrl: String?) {
                                 if (ok) {
                                     connected = listOfNotNull(
                                         "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
-                                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
+                                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
+                                        "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
                                     )
                                 }
                                 loginPlatform = null
@@ -360,7 +362,9 @@ private fun AppRoot(initialUrl: String?) {
 
                     "platforms" -> PlatformScreen(
                         onBack = { showPlatforms = false },
-                        engineVersion = engineVersion
+                        engineVersion = engineVersion,
+                        connected = connected,
+                        onConnect = { loginPlatform = it }
                     )
 
                     else -> SettingsScreen(
@@ -1093,6 +1097,12 @@ private fun SettingsScreen(
             if (connected.contains("Facebook")) "Connected" else "Connect",
             { onConnect("Facebook") }
         )
+        SettingRow(
+            "TikTok",
+            if (connected.contains("TikTok")) "Signed in on this device" else "Sign in if TikTok asks for a session",
+            if (connected.contains("TikTok")) "Connected" else "Connect",
+            { onConnect("TikTok") }
+        )
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow("Save to", "Downloads/Badran", "", {})
@@ -1387,7 +1397,12 @@ private fun FormatRow(
 }
 
 @Composable
-private fun PlatformScreen(onBack: () -> Unit, engineVersion: String) {
+private fun PlatformScreen(
+    onBack: () -> Unit,
+    engineVersion: String,
+    connected: List<String>,
+    onConnect: (String) -> Unit
+) {
     val rows = listOf(
         Triple("TikTok", "Video · photo · audio", "WORKS"),
         Triple("Instagram", "Reels · photos · carousels", "WORKS"),
@@ -1442,6 +1457,17 @@ private fun PlatformScreen(onBack: () -> Unit, engineVersion: String) {
                     "WORKS" -> Green
                     "PARTLY" -> Color(0xFFFFC078)
                     else -> Color(0xFFFF9AAE)
+                }
+                if (name == "TikTok" || name == "Instagram" || name == "Facebook") {
+                    val signedIn = connected.contains(name)
+                    TextButton(onClick = { if (!signedIn) onConnect(name) }) {
+                        Text(
+                            if (signedIn) "Connected" else "Connect",
+                            color = if (signedIn) Green else Violet,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Box(
                     Modifier

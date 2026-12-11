@@ -61,7 +61,7 @@ object Engine {
                 lower.contains("http error 401") || lower.contains("http error 403") ||
                 lower.contains("forbidden") || lower.contains("login") ||
                 lower.contains("not available in your country") ->
-                if (platform == "Instagram" || platform == "Facebook")
+                if (platform == "Instagram" || platform == "Facebook" || platform == "TikTok")
                     "This post needs you signed in. Tap Connect $platform, sign in on the platform's own page, then try again."
                 else
                     "This post needs a signed-in session. Connect the platform, then try again."

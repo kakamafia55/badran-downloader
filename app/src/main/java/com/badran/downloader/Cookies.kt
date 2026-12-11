@@ -12,20 +12,31 @@ object Cookies {
 
     private fun file(ctx: Context, host: String) = File(ctx.filesDir, "cookies_$host.txt")
 
-    fun save(ctx: Context, host: String, url: String): Boolean {
-        val raw = try {
-            CookieManager.getInstance().getCookie(url)
-        } catch (t: Throwable) {
-            null
-        } ?: return false
-        if (raw.isBlank()) return false
+    fun save(ctx: Context, host: String, url: String): Boolean =
+        save(ctx, host, listOf(url))
+
+    /** Collects the session from every url given, so subdomain cookies are not lost. */
+    fun save(ctx: Context, host: String, urls: List<String>): Boolean {
+        val jar = LinkedHashMap<String, String>()
+        val manager = CookieManager.getInstance()
+        urls.distinct().forEach { url ->
+            val raw = try {
+                manager.getCookie(url)
+            } catch (t: Throwable) {
+                null
+            }
+            raw?.split(";")?.forEach { part ->
+                val kv = part.trim().split("=", limit = 2)
+                if (kv.size == 2 && kv[0].isNotBlank() && kv[1].isNotBlank()) {
+                    jar[kv[0]] = kv[1]
+                }
+            }
+        }
+        if (jar.isEmpty()) return false
 
         val lines = mutableListOf("# Netscape HTTP Cookie File")
-        raw.split(";").forEach { part ->
-            val kv = part.trim().split("=", limit = 2)
-            if (kv.size == 2 && kv[0].isNotBlank()) {
-                lines += listOf(".$host", "TRUE", "/", "FALSE", "0", kv[0], kv[1]).joinToString("\t")
-            }
+        jar.forEach { (name, value) ->
+            lines += listOf(".$host", "TRUE", "/", "FALSE", "0", name, value).joinToString("\t")
         }
         return try {
             file(ctx, host).writeText(lines.joinToString("\n"))
@@ -47,12 +58,20 @@ object Cookies {
     fun hostFor(platform: String): String? = when (platform) {
         "Instagram" -> "instagram.com"
         "Facebook" -> "facebook.com"
+        "TikTok" -> "tiktok.com"
         else -> null
+    }
+
+    /** Cookie urls worth reading after a sign-in, best first. */
+    fun cookieUrls(platform: String): List<String> {
+        val host = hostFor(platform) ?: return emptyList()
+        return listOf("https://www.$host/", "https://www.$host", "https://$host/")
     }
 
     fun loginUrl(platform: String): String = when (platform) {
         "Instagram" -> "https://www.instagram.com/accounts/login/"
         "Facebook" -> "https://m.facebook.com/login.php"
+        "TikTok" -> "https://www.tiktok.com/login"
         else -> "https://www.instagram.com/accounts/login/"
     }
 }
