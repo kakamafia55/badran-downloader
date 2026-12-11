@@ -5,11 +5,13 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -101,6 +103,45 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
             fontSize = 10.5.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
         )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .background(Violet.copy(alpha = 0.12f))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Text(
+                "Use your phone number, email or username to sign in.",
+                color = TextMain,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "The "Continue with Google" button is blocked inside apps by Google itself. " +
+                    "If $platform only offers Google, open the page in your browser instead - " +
+                    "but the app can't keep that session.",
+                color = TextMuted,
+                fontSize = 9.5.sp,
+                lineHeight = 13.sp
+            )
+            TextButton(
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(startUrl)
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            ) {
+                Text("Open in my browser instead", color = Violet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         if (loading && !failed) {
             androidx.compose.material3.LinearProgressIndicator(
                 modifier = Modifier

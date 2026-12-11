@@ -161,6 +161,7 @@ private fun AppRoot(initialUrl: String?) {
     var browserOpen by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(listOf<String>()) }
     var saveFolder by remember { mutableStateOf<String?>(null) }
+    var clipboardUrl by remember { mutableStateOf<String?>(null) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -263,6 +264,12 @@ private fun AppRoot(initialUrl: String?) {
         }
         connected = prepared
         saveFolder = withContext(Dispatchers.IO) { Repo.chosenFolder(ctx) }
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+            val found = Regex("https?://\\S+").find(text)?.value
+            if (!found.isNullOrBlank()) clipboardUrl = found
+        }
         engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
         pendingUpdate = withContext(Dispatchers.IO) {
             runCatching { Updater.availableUpdate(ctx) }.getOrNull()
@@ -370,6 +377,15 @@ private fun AppRoot(initialUrl: String?) {
                         showErrorDetail = showErrorDetail,
                         onToggleDetails = { showErrorDetail = !showErrorDetail },
                         onOpenBrowser = { browserOpen = true },
+                        clipboardUrl = clipboardUrl,
+                        onUseClipboard = {
+                            val link = clipboardUrl
+                            if (link != null) {
+                                url = link
+                                probe(link)
+                                clipboardUrl = null
+                            }
+                        },
                         engineVersion = engineVersion,
                         onPlay = { playing = it }
                     )
@@ -619,6 +635,8 @@ private fun HomeScreen(
     showErrorDetail: Boolean,
     onToggleDetails: () -> Unit,
     onOpenBrowser: () -> Unit,
+    clipboardUrl: String?,
+    onUseClipboard: () -> Unit,
     engineVersion: String,
     onPlay: (DownloadItem) -> Unit
 ) {
@@ -697,6 +715,38 @@ private fun HomeScreen(
         }
 
         Spacer(Modifier.height(18.dp))
+
+        val clip = clipboardUrl
+        if (clip != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Surface1)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "A link is in your clipboard",
+                        color = TextMain,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        Repo.platformOf(clip) + " · " + clip.take(38),
+                        color = TextMuted,
+                        fontSize = 9.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(onClick = onUseClipboard) {
+                    Text("Download", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
 
         Column(
             Modifier
