@@ -121,6 +121,30 @@ class DownloadService : Service() {
             }
         }
 
+        /** A plain notification when the last queued download finishes. */
+        fun notifyFinished(ctx: Context, title: String) {
+            ensureChannel(ctx)
+            runCatching {
+                val open = Intent(ctx, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val pending = android.app.PendingIntent.getActivity(
+                    ctx,
+                    9,
+                    open,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val done = NotificationCompat.Builder(ctx, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setContentTitle("Download finished")
+                    .setContentText(title)
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .build()
+                NotificationManagerCompat.from(ctx).notify(NOTIF_READY_ID + 1, done)
+            }
+        }
+
         fun notifyProgress(items: List<DownloadItem>, active: Int) {
             val ctx = BadranAppHolder.ctx
             ensureChannel(ctx)

@@ -118,6 +118,13 @@ object Repo {
             update(id) { it.copy(status = DStatus.FAILED, error = t.message ?: "Download failed") }
         }
         if (_items.value.none { it.status == DStatus.QUEUED || it.status == DStatus.RUNNING }) {
+            runCatching {
+                val finished = _items.value.firstOrNull { it.id == id }
+                DownloadService.notifyFinished(
+                    ctx,
+                    finished?.title ?: "Download"
+                )
+            }
             runCatching { ctx.stopService(Intent(ctx, DownloadService::class.java)) }
         }
     }

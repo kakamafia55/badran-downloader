@@ -16,6 +16,9 @@ object Prefs {
     fun appLock(ctx: Context): Boolean = p(ctx).getBoolean("app_lock", false)
     fun setAppLock(ctx: Context, value: Boolean) = p(ctx).edit().putBoolean("app_lock", value).apply()
 
+    fun lockTimeout(ctx: Context): Long = p(ctx).getLong("lock_timeout", 60L)
+    fun setLockTimeout(ctx: Context, seconds: Long) = p(ctx).edit().putLong("lock_timeout", seconds).apply()
+
     fun statusTree(ctx: Context): String? = p(ctx).getString("status_tree", null)
     fun setStatusTree(ctx: Context, value: String?) =
         p(ctx).edit().putString("status_tree", value).apply()

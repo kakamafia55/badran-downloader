@@ -77,6 +77,18 @@ fun LockScreen(onUnlock: () -> Unit) {
     val ctx = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     val activity = ctx as? FragmentActivity
+    var prompted by remember { mutableStateOf(false) }
+
+    // Ask for the fingerprint the moment the screen appears, without an extra tap.
+    androidx.compose.runtime.LaunchedEffect(activity) {
+        if (activity != null && !prompted) {
+            prompted = true
+            kotlinx.coroutines.delay(350)
+            runCatching {
+                promptUnlock(activity, onSuccess = { onUnlock() }, onFail = { message = it })
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
         Column(
@@ -116,7 +128,12 @@ fun LockScreen(onUnlock: () -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Violet)
             ) {
-                Text("Unlock", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    if (message == null) "Unlock" else "Try again",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }

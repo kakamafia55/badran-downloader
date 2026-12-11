@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +108,7 @@ class MainActivity : FragmentActivity() {
 
     private var sharedUrl by mutableStateOf<String?>(null)
     private var locked by mutableStateOf(false)
+    private var backgroundedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,7 +117,7 @@ class MainActivity : FragmentActivity() {
         readShare(intent)
         AppTheme.mode.value = Prefs.themeMode(this)
         Lang.current.value = Prefs.language(this)
-        locked = Prefs.appLock(this) && lockAvailable(this)
+        locked = Prefs.appLock(this) && lockAvailable(this) && !sessionUnlocked
         setContent {
             val dark = when (AppTheme.mode.value) {
                 "light" -> false
@@ -124,7 +127,10 @@ class MainActivity : FragmentActivity() {
             BadranTheme(dark = dark) {
                 Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
                     if (locked) {
-                        LockScreen(onUnlock = { locked = false })
+                        LockScreen(onUnlock = {
+                            locked = false
+                            sessionUnlocked = true
+                        })
                     } else {
                         AppRoot(sharedUrl)
                     }
@@ -135,13 +141,31 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (Prefs.appLock(this) && lockAvailable(this)) locked = true
+        // Leaving for a share sheet, a picker or the installer must not re-lock the app;
+        // only real time away does, and the wait is configurable.
+        if (!isChangingConfigurations && Prefs.appLock(this) && lockAvailable(this)) {
+            backgroundedAt = System.currentTimeMillis()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!Prefs.appLock(this) || !lockAvailable(this)) return
+        val away = if (backgroundedAt == 0L) Long.MAX_VALUE
+        else System.currentTimeMillis() - backgroundedAt
+        if (away >= Prefs.lockTimeout(this) * 1000L) locked = true
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         readShare(intent)
+    }
+
+    companion object {
+        /** Survives a rotation or a theme change, so turning the phone doesn't re-ask for a fingerprint. */
+        @Volatile
+        private var sessionUnlocked = false
     }
 
     private fun readShare(intent: Intent?) {
@@ -159,37 +183,49 @@ private fun firstUrl(text: String): String {
 private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
     runCatching {
         val path = item.path
-        val uri = if (!path.isNullOrBlank() && java.io.File(path).exists()) {
-            FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", java.io.File(path))
+        val file = path?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        val uri: android.net.Uri
+        if (file != null) {
+            // Make sure the provider path really covers this file, and that it is readable.
+            val readable = runCatching {
+                ctx.contentResolver.openInputStream(
+                    FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+                )?.use { it.read() } != null
+            }.getOrDefault(false)
+            if (!readable) return
+            uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
         } else {
-            item.contentUri?.let { android.net.Uri.parse(it) }
-        } ?: return
-        val mime = MediaSaver.mimeOf(item.savedTo ?: path ?: item.title)
-
-        fun direct(pkg: String) = Intent(Intent.ACTION_SEND).apply {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            setPackage(pkg)
+            uri = item.contentUri?.let { android.net.Uri.parse(it) } ?: return
         }
 
-        // WhatsApp, Facebook and Instagram first when they are installed.
+        val name = (item.savedTo ?: path ?: item.title).substringAfterLast('/')
+        var mime = MediaSaver.mimeOf(name.ifBlank { item.title })
+        if (mime == "application/octet-stream") mime = "video/mp4"
+
+        fun base(): Intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, name)
+            // Clip data is what actually carries the read grant to the receiving app.
+            clipData = android.content.ClipData.newRawUri(name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        fun direct(pkg: String) = base().apply { setPackage(pkg) }
+
         val directTargets = listOf(
             "com.whatsapp",
             "com.whatsapp.w4b",
             "com.facebook.katana",
-            "com.instagram.android"
+            "com.instagram.android",
+            "org.telegram.messenger"
         ).filter { pkg ->
             runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
         }.map { direct(it) }.toTypedArray()
 
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(send, "Share").apply {
+        val chooser = Intent.createChooser(base(), "Share").apply {
             putExtra(Intent.EXTRA_INITIAL_INTENTS, directTargets)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(chooser)
     }
@@ -231,6 +267,7 @@ private fun AppRoot(initialUrl: String?) {
     var audioQualityState by remember { mutableStateOf(Prefs.audioQuality(ctx)) }
     var lockTick by remember { mutableStateOf(0) }
     var appLockState by remember { mutableStateOf(Prefs.appLock(ctx)) }
+    var lockTimeoutSec by remember { mutableStateOf(Prefs.lockTimeout(ctx)) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -466,7 +503,13 @@ private fun AppRoot(initialUrl: String?) {
                                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.url))) }
                             },
                             onBack = { info = null },
-                            onOpenQuality = { showQuality = true }
+                            onOpenQuality = { showQuality = true },
+                            saveLabel = if (saveFolder == null) {
+                                Lang.t("Gallery + Downloads/Badran", "المعرض + Downloads/Badran")
+                            } else {
+                                Lang.t("Gallery + your folder", "المعرض + مجلدك")
+                            },
+                            onChooseFolder = { folderLauncher.launch(null) }
                         )
                     }
 
@@ -587,6 +630,16 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         onOpenStatuses = { statusesOpen = true },
                         appLockOn = appLockState,
+                        lockTimeoutSec = lockTimeoutSec,
+                        onCycleLockTimeout = {
+                            val next = when {
+                                lockTimeoutSec >= 300 -> 30L
+                                lockTimeoutSec >= 60 -> 300L
+                                else -> 60L
+                            }
+                            Prefs.setLockTimeout(ctx, next)
+                            lockTimeoutSec = next
+                        },
                         onSignOut = { platform ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -1148,7 +1201,9 @@ private fun DownloadRow(item: DownloadItem) {
                 fontWeight = FontWeight.Bold,
                 color = TextMain,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                style = TextStyle(textDirection = TextDirection.Content)
             )
             Spacer(Modifier.height(3.dp))
             val animatedProgress by animateFloatAsState(targetValue = item.progress / 100f, label = "progress")
@@ -1191,7 +1246,9 @@ private fun ResultScreen(
     onDownload: () -> Unit,
     onOpenOriginal: () -> Unit,
     onBack: () -> Unit,
-    onOpenQuality: () -> Unit
+    onOpenQuality: () -> Unit,
+    saveLabel: String,
+    onChooseFolder: () -> Unit
 ) {
     Column(
         Modifier
@@ -1282,7 +1339,7 @@ private fun ResultScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             info.videoFormats.take(3).forEach { f ->
                 Chip(
-                    text = f.label,
+                    text = f.label + (formatSize(f.sizeBytes).let { if (it.isBlank()) "" else " · " + it }),
                     active = !audioOnly && selected?.id == f.id,
                     onClick = { onPickFormat(f) }
                 )
@@ -1315,6 +1372,19 @@ private fun ResultScreen(
             Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("DOWNLOAD", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White, letterSpacing = 0.6.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                Lang.t("Save to: ", "الحفظ في: ") + saveLabel,
+                color = TextMuted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onChooseFolder) {
+                Text(Lang.t("Change", "تغيير"), color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(10.dp))
         Button(
@@ -1425,7 +1495,39 @@ private fun DownloadsScreen(
         }
         LazyColumn {
             items(shown) { item ->
-                Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                            Repo.remove(item.id)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                )
+                androidx.compose.material3.SwipeToDismissBox(
+                    state = dismissState,
+                    modifier = Modifier.animateItem(),
+                    backgroundContent = {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0x33FF5C7A)),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                Lang.t("Delete", "حذف"),
+                                color = Color(0xFFFF9AAE),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 20.dp)
+                            )
+                        }
+                    }
+                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
                     when {
                         item.status == DStatus.DONE -> {
@@ -1459,6 +1561,7 @@ private fun DownloadsScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -1487,7 +1590,9 @@ private fun SettingsScreen(
     themeMode: String,
     onToggleLock: () -> Unit,
     onOpenStatuses: () -> Unit,
-    appLockOn: Boolean
+    appLockOn: Boolean,
+    lockTimeoutSec: Long,
+    onCycleLockTimeout: () -> Unit
 ) {
     Column(
         Modifier
@@ -1544,6 +1649,32 @@ private fun SettingsScreen(
             },
             if (appLockOn) Lang.t("Turn off", "اقفله") else Lang.t("Turn on", "شغّله"),
             onToggleLock
+        )
+        SettingRow(
+            Lang.t("Lock after", "يقفل بعد"),
+            Lang.t("Time away before it asks again", "المدة برة التطبيق قبل ما يطلب البصمة"),
+            if (lockTimeoutSec >= 300) Lang.t("5 min", "٥ دقايق")
+            else if (lockTimeoutSec >= 60) Lang.t("1 min", "دقيقة")
+            else Lang.t("30 s", "٣٠ ثانية"),
+            onCycleLockTimeout
+        )
+        SettingRow(
+            Lang.t("Downloads folder", "مجلد التحميلات"),
+            Lang.t("Open it in the phone's file manager", "افتحه في مدير الملفات"),
+            Lang.t("Open", "افتح"),
+            {
+                runCatching {
+                    val folder = android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents",
+                        "primary:Download/Badran"
+                    )
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(folder, "vnd.android.document/directory")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
         )
         SettingRow(
             Lang.t("WhatsApp statuses", "حالات واتساب"),
