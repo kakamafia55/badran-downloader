@@ -207,15 +207,28 @@ object Engine {
                 }
                 progressive -> {
                     // One file that already carries both tracks: no merge needed.
-                    request.addOption("-f", "b[ext=mp4]/b[ext=webm]/b")
+                    // vcodec!=none keeps yt-dlp from handing back an audio-only file here.
+                    request.addOption(
+                        "-f",
+                        "b[ext=mp4][vcodec!=none]/b[vcodec!=none][acodec!=none]/b[vcodec!=none]/b"
+                    )
+                    request.addOption("--merge-output-format", "mp4")
                 }
                 !id.isNullOrBlank() -> {
-                    request.addOption("-f", "$id+bestaudio/$id/b")
+                    request.addOption(
+                        "-f",
+                        "$id+ba[ext=m4a]/$id+ba/$id+bestaudio/b[ext=mp4][vcodec!=none]/b[vcodec!=none]"
+                    )
                     request.addOption("--merge-output-format", "mp4")
+                    request.addOption("--remux-video", "mp4")
                 }
                 else -> {
-                    request.addOption("-f", "bv*+ba/b")
+                    request.addOption(
+                        "-f",
+                        "bv*[vcodec!=none]+ba/b[ext=mp4][vcodec!=none]/b[vcodec!=none]"
+                    )
                     request.addOption("--merge-output-format", "mp4")
+                    request.addOption("--remux-video", "mp4")
                 }
             }
             return request
@@ -262,15 +275,49 @@ object Engine {
             audioFiles = ofKind(files, true)
         }
 
-        val result = if (audioOnly) {
+        var result: File = (if (audioOnly) {
             audioFiles.maxByOrNull { it.length() }
         } else {
             videoFiles.maxByOrNull { it.length() }
-        } ?: throw EngineError(
+        }) ?: throw EngineError(
             if (audioOnly) "The audio track couldn't be saved. Try again."
             else "This post's video and audio streams couldn't be joined. Try another quality.",
             "no matching output in " + outDir.absolutePath + ": " + files.joinToString { it.name }
         )
+
+        // A video request must never end up as an audio file with a video extension: that file
+        // is what other apps reject. Check the real container, then fall back once to a
+        // progressive stream before giving up honestly.
+        if (!audioOnly) {
+            if (!MediaCheck.hasVideo(result)) {
+                runCatching {
+                    Diag.write(
+                        BadranAppHolder.ctx,
+                        "ENGINE",
+                        "no video track in " + result.name + " (" + result.length() + "B), retrying progressive"
+                    )
+                }
+                runOrThrow(buildRequest(null, false, true))
+                files = fresh()
+                videoFiles = ofKind(files, false)
+                val withVideo = videoFiles.filter { MediaCheck.hasVideo(it) }
+                if (withVideo.isEmpty()) {
+                    files.forEach { f -> runCatching { f.delete() } }
+                    throw EngineError(
+                        "This post's video couldn't be saved as video. Try another quality, or audio only.",
+                        "no video track after progressive retry: " + files.joinToString { it.name }
+                    )
+                }
+                result = withVideo.maxByOrNull { it.length() } ?: withVideo.first()
+            }
+            runCatching {
+                Diag.write(
+                    BadranAppHolder.ctx,
+                    "ENGINE",
+                    "saved " + result.name + " " + result.length() + "B video=" + MediaCheck.hasVideo(result)
+                )
+            }
+        }
 
         // Remove the single-stream leftovers so the folder only holds finished files.
         files.filter { it != result && it.length() <= result.length() }.forEach {

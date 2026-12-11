@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Badran Downloader</string>
+    <string name="shortcut_paste">Paste link</string>
+    <string name="shortcut_paste_long">Paste a link and download it</string>
 </resources>

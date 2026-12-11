@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="paste_link"
+        android:shortcutShortLabel="@string/shortcut_paste"
+        android:shortcutLongLabel="@string/shortcut_paste_long">
+        <intent
+            android:action="com.badran.downloader.PASTE_LINK"
+            android:targetClass="com.badran.downloader.MainActivity"
+            android:targetPackage="com.badran.downloader" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

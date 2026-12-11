@@ -19,7 +19,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,9 +41,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -53,7 +57,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -163,6 +170,8 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
+        const val PASTE_LINK = "com.badran.downloader.PASTE_LINK"
+
         /** Survives a rotation or a theme change, so turning the phone doesn't re-ask for a fingerprint. */
         @Volatile
         private var sessionUnlocked = false
@@ -171,6 +180,13 @@ class MainActivity : FragmentActivity() {
     private fun readShare(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             sharedUrl = intent.getStringExtra(Intent.EXTRA_TEXT)
+        }
+        // Long-press shortcut on the launcher icon: take whatever link is on the clipboard.
+        if (intent?.action == PASTE_LINK) {
+            runCatching {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                sharedUrl = cm.primaryClip?.getItemAt(0)?.text?.toString()
+            }
         }
     }
 }
@@ -199,13 +215,25 @@ private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
         }
 
         val name = (item.savedTo ?: path ?: item.title).substringAfterLast('/')
+        // The mime must describe the bytes actually handed over, never the button the user pressed.
         var mime = MediaSaver.mimeOf(name.ifBlank { item.title })
-        if (mime == "application/octet-stream") mime = "video/mp4"
+        if (mime == "application/octet-stream") {
+            mime = if (item.audioOnly) "audio/mpeg" else "video/mp4"
+        }
+        val realVideo = !item.audioOnly && file != null && MediaCheck.hasVideo(file)
+        if (!item.audioOnly && file != null && !realVideo) {
+            // Sharing an audio-only file as video is exactly what other apps reject.
+            Diag.write(ctx, "SHARE", "file has no video track, sharing as audio: " + name)
+            mime = "audio/mp4"
+        }
+        if (realVideo) mime = "video/mp4"
+        if (mime == "video/webm") mime = "video/mp4"
 
         fun base(): Intent = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TITLE, name)
+            putExtra(Intent.EXTRA_SUBJECT, name)
             // Clip data is what actually carries the read grant to the receiving app.
             clipData = android.content.ClipData.newRawUri(name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -298,6 +326,67 @@ private fun AppRoot(initialUrl: String?) {
         }
     }
     val probeCache = remember { mutableMapOf<String, Pair<Long, MediaInfo>>() }
+
+    // "What's new" once per installed version.
+    var whatsNew by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    fun dismissWhatsNew() {
+        ctx.getSharedPreferences("badran", 0).edit().putString("seen_version", AppInfo.VERSION).apply()
+        whatsNew = emptyList()
+    }
+    LaunchedEffect(Unit) {
+        val seen = ctx.getSharedPreferences("badran", 0).getString("seen_version", null)
+        if (seen != AppInfo.VERSION) whatsNew = Changelog.notes(AppInfo.VERSION)
+    }
+    if (whatsNew.isNotEmpty()) {
+        Dialog(onDismissRequest = { dismissWhatsNew() }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Surface1)
+                    .padding(20.dp)
+            ) {
+                Text(
+                    Lang.t("What's new", "الجديد في التحديث") + " · " + AppInfo.VERSION,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(12.dp))
+                whatsNew.take(8).forEach { (en, ar) ->
+                    Row(Modifier.padding(bottom = 9.dp)) {
+                        Box(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Violet)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            Lang.t(en, ar),
+                            fontSize = 12.sp,
+                            color = TextMuted,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = { dismissWhatsNew() },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        Lang.t("Got it", "تمام"),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
@@ -1419,6 +1508,136 @@ private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DownloadCard(
+    item: DownloadItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onShare: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Surface1)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = item.thumb,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(50.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+        )
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                style = TextStyle(textDirection = TextDirection.Content)
+            )
+            Spacer(Modifier.height(3.dp))
+            val animatedProgress by animateFloatAsState(targetValue = item.progress / 100f, label = "progress")
+            Text(
+                when (item.status) {
+                    DStatus.RUNNING -> (animatedProgress * 100).toInt().toString() + "%" +
+                        (if (item.etaSec > 0) " · " + item.etaSec + "s left" else "") +
+                        " · " + item.quality
+                    DStatus.DONE -> item.platform + " · " + item.quality + " · " + formatSize(item.sizeBytes)
+                    DStatus.FAILED -> item.platform + " · failed"
+                    else -> item.platform + " · queued"
+                },
+                fontSize = 10.5.sp,
+                color = TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (item.status == DStatus.RUNNING) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = Violet,
+                    trackColor = Color.White.copy(alpha = 0.10f)
+                )
+            }
+        }
+        when {
+            item.status == DStatus.DONE && onShare != null -> {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = "Share",
+                    tint = TextMuted,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { onShare?.invoke() }
+                        .padding(5.dp)
+                )
+            }
+            item.status == DStatus.FAILED && onRetry != null -> {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = "Retry",
+                    tint = Violet,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { onRetry?.invoke() }
+                        .padding(4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (danger) Color(0xFFFF7A94) else TextMuted,
+            modifier = Modifier.size(19.dp)
+        )
+        Spacer(Modifier.width(13.dp))
+        Text(
+            label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (danger) Color(0xFFFF7A94) else TextMain
+        )
+    }
+}
+
 @Composable
 private fun DownloadsScreen(
     list: List<DownloadItem>,
@@ -1426,8 +1645,14 @@ private fun DownloadsScreen(
     onRetry: (DownloadItem) -> Unit,
     onShare: (DownloadItem) -> Unit
 ) {
+    val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
+    var sheetItem by remember { mutableStateOf<DownloadItem?>(null) }
+    var renameTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun kindOf(item: DownloadItem): String {
         val name = item.savedTo ?: item.path ?: item.title
@@ -1447,13 +1672,25 @@ private fun DownloadsScreen(
         val matchesKind = filter == "All" || kindOf(item) == filter
         matchesText && matchesKind
     }
+    val finished = list.filter { it.status == DStatus.DONE }
+    val usedBytes = finished.sumOf { it.sizeBytes }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Column {
+                Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    finished.size.toString() + " " + Lang.t("saved", "محفوظ") +
+                        " · " + formatSize(usedBytes),
+                    fontSize = 10.5.sp,
+                    color = TextMuted,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { list.filter { it.status == DStatus.DONE }.forEach { Repo.remove(it.id) } }) {
+            TextButton(onClick = { finished.forEach { Repo.remove(it.id) } }) {
                 Text("Clear list", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -1494,90 +1731,162 @@ private fun DownloadsScreen(
             )
         }
         LazyColumn {
-            items(shown) { item ->
-                val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
-                    confirmValueChange = { value ->
-                        if (value != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                            Repo.remove(item.id)
-                            true
-                        } else {
-                            false
-                        }
-                    }
+            items(shown, key = { it.id }) { item ->
+                DownloadCard(
+                    item = item,
+                    onClick = { onPlay(item) },
+                    onLongClick = { sheetItem = item },
+                    onShare = if (item.status == DStatus.DONE) ({ onShare(item) }) else null,
+                    onRetry = if (item.status == DStatus.FAILED) ({ onRetry(item) }) else null
                 )
-                androidx.compose.material3.SwipeToDismissBox(
-                    state = dismissState,
-                    modifier = Modifier.animateItem().fillMaxWidth(),
-                    enableDismissFromStartToEnd = false,
-                    backgroundContent = {
-                        // Sits behind the row and is only visible for the width actually swiped.
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF7A1F35)),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            Text(
-                                Lang.t("Delete", "حذف"),
-                                color = Color.White,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(end = 26.dp)
-                            )
-                        }
-                    }
-                ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Ink)
-                        .padding(end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
-                    when {
-                        item.status == DStatus.DONE -> {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = "Play",
-                                tint = TextMain,
-                                modifier = Modifier.size(26.dp).clickable { onPlay(item) }
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Icon(
-                                Icons.Filled.Share,
-                                contentDescription = "Share",
-                                tint = TextMuted,
-                                modifier = Modifier.size(21.dp).clickable { onShare(item) }
-                            )
-                        }
-                        item.status == DStatus.FAILED -> {
-                            Icon(
-                                Icons.Filled.Refresh,
-                                contentDescription = "Retry",
-                                tint = Violet,
-                                modifier = Modifier.size(23.dp).clickable { onRetry(item) }
-                            )
-                        }
-                        else -> Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = "Remove",
-                            tint = TextMuted,
-                            modifier = Modifier.size(21.dp).clickable { Repo.remove(item.id) }
-                        )
+            }
+        }
+    }
+
+    val sheetTarget = sheetItem
+    if (sheetTarget != null) {
+        ModalBottomSheet(
+            onDismissRequest = { sheetItem = null },
+            sheetState = sheetState,
+            containerColor = Surface1,
+            contentColor = TextMain
+        ) {
+            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 26.dp)) {
+                Text(
+                    sheetTarget.title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    sheetTarget.platform + " · " + sheetTarget.quality + " · " +
+                        formatSize(sheetTarget.sizeBytes),
+                    fontSize = 10.5.sp,
+                    color = TextMuted,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(12.dp))
+                if (sheetTarget.status == DStatus.DONE) {
+                    SheetAction(Icons.Filled.Share, Lang.t("Share", "مشاركة")) {
+                        sheetItem = null
+                        onShare(sheetTarget)
                     }
                 }
+                SheetAction(Icons.Filled.ContentCopy, Lang.t("Copy link", "نسخ اللينك")) {
+                    runCatching {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("link", sheetTarget.url))
+                    }
+                    sheetItem = null
+                }
+                if (sheetTarget.status == DStatus.FAILED) {
+                    SheetAction(Icons.Filled.Refresh, Lang.t("Try again", "حاول تاني")) {
+                        sheetItem = null
+                        onRetry(sheetTarget)
+                    }
+                }
+                SheetAction(Icons.Filled.Edit, Lang.t("Rename", "إعادة تسمية")) {
+                    val name = sheetTarget.savedTo?.substringAfterLast('/')
+                    renameText = name?.substringBeforeLast('.') ?: sheetTarget.title
+                    renameTarget = sheetTarget
+                    sheetItem = null
+                }
+                SheetAction(Icons.Filled.Delete, Lang.t("Delete", "حذف"), danger = true) {
+                    deleteTarget = sheetTarget
+                    sheetItem = null
                 }
             }
         }
     }
+
+    val renaming = renameTarget
+    if (renaming != null) {
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = Surface1,
+            title = {
+                Text(
+                    Lang.t("Rename", "إعادة تسمية"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Violet,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                        focusedContainerColor = Ink,
+                        unfocusedContainerColor = Ink,
+                        focusedTextColor = TextMain,
+                        unfocusedTextColor = TextMain
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Repo.rename(ctx, renaming.id, renameText)
+                    renameTarget = null
+                }) {
+                    Text(Lang.t("Save", "حفظ"), color = Violet, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text(Lang.t("Cancel", "إلغاء"), color = TextMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    val deleting = deleteTarget
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = Surface1,
+            title = {
+                Text(
+                    Lang.t("Delete this download?", "أحذف التحميل ده؟"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Text(
+                    Lang.t(
+                        "The file will be removed from your phone too.",
+                        "الملف هيتمسح من الموبايل كمان."
+                    ),
+                    fontSize = 12.sp,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Repo.delete(ctx, deleting.id)
+                    deleteTarget = null
+                }) {
+                    Text(Lang.t("Delete", "حذف"), color = Color(0xFFFF7A94), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(Lang.t("Cancel", "إلغاء"), color = TextMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 }
-
-
 
 @Composable
 private fun SettingsScreen(

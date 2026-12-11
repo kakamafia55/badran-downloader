@@ -158,6 +158,27 @@ object Repo {
         worker.execute { runDownload(ctx.applicationContext, item.id) }
     }
 
+    /** Deletes a download for real: the private copy, the gallery row, then the list entry. */
+    fun delete(ctx: Context, id: String) {
+        val item = _items.value.firstOrNull { it.id == id }
+        if (item != null) {
+            runCatching {
+                val f = item.path?.let { File(it) }
+                if (f != null && f.exists()) f.delete()
+            }
+            runCatching {
+                item.contentUri?.let { ctx.contentResolver.delete(Uri.parse(it), null, null) }
+            }
+            runCatching {
+                val name = item.savedTo?.substringAfterLast('/')
+                if (!name.isNullOrBlank()) {
+                    MediaSaver.findContentUri(ctx, name)?.let { ctx.contentResolver.delete(it, null, null) }
+                }
+            }
+        }
+        remove(id)
+    }
+
     fun remove(id: String) {
         _items.value = _items.value.filterNot { it.id == id }
         save()
