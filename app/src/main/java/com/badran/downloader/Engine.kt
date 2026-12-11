@@ -54,6 +54,12 @@ object Engine {
     private fun friendlyMessage(raw: String, platform: String): String {
         val lower = raw.lowercase()
         return when {
+            platform == "TikTok" && (
+                lower.contains("impersonate") || lower.contains("403") ||
+                    lower.contains("unable to download webpage") || lower.contains("forbidden")
+                ) ->
+                "TikTok isn't supported right now. The app updates its engine by itself, so try again later."
+
             lower.contains("cookies") || lower.contains("login required") ||
                 lower.contains("rate-limit") || lower.contains("rate limit") ||
                 lower.contains("requested content is not available") ||

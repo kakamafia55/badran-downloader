@@ -120,6 +120,16 @@ object Repo {
         }
     }
 
+    /** Queues the same link again after a failure. */
+    fun retry(ctx: Context, id: String) {
+        val item = _items.value.firstOrNull { it.id == id } ?: return
+        update(id) {
+            it.copy(status = DStatus.QUEUED, progress = 0f, etaSec = 0L, error = null)
+        }
+        ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
+        worker.execute { runDownload(ctx.applicationContext, item.id) }
+    }
+
     fun remove(id: String) {
         _items.value = _items.value.filterNot { it.id == id }
         save()

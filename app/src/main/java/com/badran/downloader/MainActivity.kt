@@ -44,6 +44,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.badran.downloader.ui.BadranTheme
 import com.badran.downloader.ui.BrandBrush
@@ -134,6 +138,24 @@ private fun firstUrl(text: String): String {
     return match?.value ?: text.trim()
 }
 
+private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
+    runCatching {
+        val path = item.path
+        val uri = if (!path.isNullOrBlank() && java.io.File(path).exists()) {
+            FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", java.io.File(path))
+        } else {
+            item.contentUri?.let { android.net.Uri.parse(it) }
+        } ?: return
+        val mime = MediaSaver.mimeOf(item.savedTo ?: path ?: item.title)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(send, "Share"))
+    }
+}
+
 private fun formatSize(bytes: Long?): String {
     if (bytes == null || bytes <= 0) return ""
     val mb = bytes / (1024.0 * 1024.0)
@@ -162,6 +184,7 @@ private fun AppRoot(initialUrl: String?) {
     var connected by remember { mutableStateOf(listOf<String>()) }
     var saveFolder by remember { mutableStateOf<String?>(null) }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    var batchInfo by remember { mutableStateOf<String?>(null) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -247,6 +270,34 @@ private fun AppRoot(initialUrl: String?) {
                 showErrorDetail = false
             }
         }
+    }
+
+    fun downloadMany(text: String): Boolean {
+        val links = Regex("https?://\\S+").findAll(text).map { it.value }.distinct().toList()
+        if (links.size < 2) return false
+        loading = true
+        error = null
+        batchInfo = "Adding " + links.size + " links…"
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                var n = 0
+                links.forEach { link ->
+                    runCatching {
+                        Engine.ensureReady(ctx)
+                        val found = Engine.probe(link)
+                        val best = found.videoFormats.firstOrNull()
+                        Repo.enqueue(ctx, found, best, false, best?.label ?: "Auto")
+                        n++
+                    }
+                }
+                n
+            }
+            loading = false
+            batchInfo = if (added > 0) "Added " + added + " link(s) to the queue"
+            else "None of these links could be read"
+            if (added > 0) tab = 1
+        }
+        return true
     }
 
     LaunchedEffect(Unit) {
@@ -362,7 +413,7 @@ private fun AppRoot(initialUrl: String?) {
                         onUrlChange = { url = it },
                         loading = loading,
                         error = error,
-                        onProbe = { probe(url) },
+                        onProbe = { if (!downloadMany(url)) probe(url) },
                         onPaste = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -378,6 +429,7 @@ private fun AppRoot(initialUrl: String?) {
                         onToggleDetails = { showErrorDetail = !showErrorDetail },
                         onOpenBrowser = { browserOpen = true },
                         clipboardUrl = clipboardUrl,
+                        batchInfo = batchInfo,
                         onUseClipboard = {
                             val link = clipboardUrl
                             if (link != null) {
@@ -390,7 +442,12 @@ private fun AppRoot(initialUrl: String?) {
                         onPlay = { playing = it }
                     )
 
-                    "downloads" -> DownloadsScreen(items, onPlay = { playing = it })
+                    "downloads" -> DownloadsScreen(
+                        list = items,
+                        onPlay = { playing = it },
+                        onRetry = { Repo.retry(ctx, it.id) },
+                        onShare = { shareItem(ctx, it) }
+                    )
 
                     "platforms" -> PlatformScreen(
                         onBack = { showPlatforms = false },
@@ -424,6 +481,8 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         saveFolder = saveFolder,
                         onChooseFolder = { folderLauncher.launch(null) },
+                        storageLabel = items.count { it.status == DStatus.DONE }.toString() + " files · " +
+                            formatSize(items.filter { it.status == DStatus.DONE }.sumOf { it.sizeBytes }),
                         onSignOut = { platform ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -637,6 +696,7 @@ private fun HomeScreen(
     onOpenBrowser: () -> Unit,
     clipboardUrl: String?,
     onUseClipboard: () -> Unit,
+    batchInfo: String?,
     engineVersion: String,
     onPlay: (DownloadItem) -> Unit
 ) {
@@ -803,6 +863,12 @@ private fun HomeScreen(
                 color = TextMuted,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+
+        val batch = batchInfo
+        if (batch != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(batch, color = Violet, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
 
         Spacer(Modifier.height(6.dp))
@@ -1134,6 +1200,289 @@ private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
+private fun DownloadsScreen(
+    list: List<DownloadItem>,
+    onPlay: (DownloadItem) -> Unit,
+    onRetry: (DownloadItem) -> Unit,
+    onShare: (DownloadItem) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All") }
+
+    fun kindOf(item: DownloadItem): String {
+        val name = item.savedTo ?: item.path ?: item.title
+        val mime = MediaSaver.mimeOf(name)
+        return when {
+            mime.startsWith("video/") -> "Video"
+            mime.startsWith("audio/") -> "Audio"
+            mime.startsWith("image/") -> "Image"
+            else -> "Other"
+        }
+    }
+
+    val shown = list.filter { item ->
+        val matchesText = query.isBlank() ||
+            item.title.contains(query, ignoreCase = true) ||
+            item.platform.contains(query, ignoreCase = true)
+        val matchesKind = filter == "All" || kindOf(item) == filter
+        matchesText && matchesKind
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { list.filter { it.status == DStatus.DONE }.forEach { Repo.remove(it.id) } }) {
+                Text("Clear list", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = { Text("Search downloads", color = TextMuted, fontSize = 12.sp) },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(17.dp))
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Violet,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                focusedContainerColor = Surface1,
+                unfocusedContainerColor = Surface1,
+                focusedTextColor = TextMain,
+                unfocusedTextColor = TextMain
+            )
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("All", "Video", "Audio", "Image").forEach { kind ->
+                Chip(text = kind, active = filter == kind) { filter = kind }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        if (shown.isEmpty()) {
+            Text(
+                if (list.isEmpty()) "No downloads yet." else "Nothing matches that search.",
+                color = TextMuted,
+                fontSize = 12.sp
+            )
+        }
+        LazyColumn {
+            items(shown) { item ->
+                Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
+                    when {
+                        item.status == DStatus.DONE -> {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = "Play",
+                                tint = TextMain,
+                                modifier = Modifier.size(26.dp).clickable { onPlay(item) }
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = "Share",
+                                tint = TextMuted,
+                                modifier = Modifier.size(21.dp).clickable { onShare(item) }
+                            )
+                        }
+                        item.status == DStatus.FAILED -> {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = "Retry",
+                                tint = Violet,
+                                modifier = Modifier.size(23.dp).clickable { onRetry(item) }
+                            )
+                        }
+                        else -> Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Remove",
+                            tint = TextMuted,
+                            modifier = Modifier.size(21.dp).clickable { Repo.remove(item.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultScreen(
+    info: MediaInfo,
+    selected: MediaFormat?,
+    audioOnly: Boolean,
+    onPickFormat: (MediaFormat) -> Unit,
+    onPickAudio: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenOriginal: () -> Unit,
+    onBack: () -> Unit,
+    onOpenQuality: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.weight(1f))
+            Text(Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(248.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Surface1)
+        ) {
+            AsyncImage(
+                model = info.thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color(0xCC06070D)
+                        )
+                    )
+            )
+            if (info.durationSec > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        (info.durationSec / 60).toString() + ":" +
+                            (info.durationSec % 60).toString().padStart(2, '0'),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    Repo.platformOf(info.url).uppercase(),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(info.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain, lineHeight = 22.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            listOfNotNull(
+                info.uploader.takeIf { it.isNotBlank() },
+                (info.durationSec / 60).toString() + ":" + (info.durationSec % 60).toString().padStart(2, '0')
+            ).joinToString(" · "),
+            fontSize = 11.sp,
+            color = TextMuted,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("Quality", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            info.videoFormats.take(3).forEach { f ->
+                Chip(
+                    text = f.label,
+                    active = !audioOnly && selected?.id == f.id,
+                    onClick = { onPickFormat(f) }
+                )
+            }
+            if (info.audioFormats.isNotEmpty()) {
+                Chip(text = "Audio", active = audioOnly, onClick = onPickAudio)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onOpenQuality) {
+            Text("All formats and sizes", color = Violet, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(16.dp))
+        val sizeText = if (audioOnly) formatSize(info.audioFormats.firstOrNull()?.sizeBytes)
+        else formatSize(selected?.sizeBytes)
+        if (sizeText.isNotEmpty()) {
+            Text("Expected file: $sizeText", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(BrandBrush)
+                .clickable { onDownload() },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("DOWNLOAD", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White, letterSpacing = 0.6.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onOpenOriginal,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.06f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+        ) {
+            Text("Open in " + Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(if (active) Violet.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                1.dp,
+                if (active) Violet else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(13.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    ) {
+        Text(text, color = if (active) TextMain else TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun DownloadsScreen(list: List<DownloadItem>, onPlay: (DownloadItem) -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
@@ -1189,7 +1538,8 @@ private fun SettingsScreen(
     onConnect: (String) -> Unit,
     saveFolder: String?,
     onChooseFolder: () -> Unit,
-    onSignOut: (String) -> Unit
+    onSignOut: (String) -> Unit,
+    storageLabel: String
 ) {
     Column(
         Modifier
@@ -1215,6 +1565,7 @@ private fun SettingsScreen(
             )
         }
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
+        SettingRow("Storage", storageLabel.ifBlank { "No saved files" }, "", {})
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow(
             "Save to",
