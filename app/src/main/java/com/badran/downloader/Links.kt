@@ -19,8 +19,8 @@ object Links {
     )
 
     private const val UA =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/124.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/124.0.0.0 Mobile Safari/537.36"
 
     private val postPatterns = listOf(
         "https://www\\.instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+",
@@ -30,9 +30,24 @@ object Links {
         "https://(?:www\\.)?youtu\\.be/[A-Za-z0-9_-]+"
     )
 
+    private val metaPatterns = listOf(
+        Regex("og:url\"\\s+content=\"([^\"]+)\""),
+        Regex("content=\"([^\"]+)\"\\s+property=\"og:url\""),
+        Regex("rel=\"canonical\"\\s+href=\"([^\"]+)\""),
+        Regex("href=\"([^\"]+)\"\\s+rel=\"canonical\"")
+    )
+
     fun looksRedirect(url: String): Boolean {
         val lower = url.lowercase()
         return redirectHosts.any { lower.contains(it) }
+    }
+
+    /** True when the address points at a single post we can hand to the engine. */
+    fun looksLikePost(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("/reel/") || lower.contains("/reels/") || lower.contains("/p/") ||
+            lower.contains("/tv/") || lower.contains("/video/") || lower.contains("/status/") ||
+            lower.contains("/watch") || lower.contains("v=") || lower.contains("/share/video/")
     }
 
     /** Follows the link to its final address. Returns the input unchanged when it can't. */
@@ -80,9 +95,10 @@ object Links {
             readTimeout = timeoutMs
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         }
         val body = conn.inputStream.use { input ->
-            val buffer = ByteArray(96 * 1024)
+            val buffer = ByteArray(192 * 1024)
             var total = 0
             while (total < buffer.size) {
                 val n = input.read(buffer, total, buffer.size - total)
@@ -92,14 +108,40 @@ object Links {
             String(buffer, 0, total, Charsets.UTF_8)
         }
         conn.disconnect()
+
+        // Pages embed links escaped ("https:\/\/..."), so normalise before looking.
+        val text = body
+            .replace("\\/", "/")
+            .replace("\\u002F", "/")
+            .replace("\\u002f", "/")
+            .replace("&amp;", "&")
+
+        val meta = metaPatterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(text)?.groupValues?.get(1)?.takeIf { looksLikePost(it) }
+        }
+        if (meta != null) return@runCatching meta
+
         val direct = postPatterns.asSequence()
-            .flatMap { pattern -> Regex(pattern).findAll(body).map { it.value } }
+            .flatMap { pattern -> Regex(pattern).findAll(text).map { it.value } }
             .firstOrNull()
-        if (direct != null) return@runCatching direct.replace("\\/", "/")
+        if (direct != null) return@runCatching direct
+
         val refresh = Regex("url=([^\"'>\\s]+)", RegexOption.IGNORE_CASE)
-            .findAll(body)
+            .findAll(text)
             .map { it.groupValues[1] }
-            .firstOrNull { it.startsWith("http") }
-        refresh?.replace("\\/", "/")?.replace("&amp;", "&")
+            .firstOrNull { it.startsWith("http") && looksLikePost(it) }
+        if (refresh != null) return@runCatching refresh
+
+        // Instagram share pages often carry only the post shortcode.
+        val code = Regex("\"shortcode\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
+            .find(text)?.groupValues?.get(1)
+        if (code != null) return@runCatching "https://www.instagram.com/reel/" + code + "/"
+
+        val tiktokId = Regex("\"id\"\\s*:\\s*\"([0-9]{15,22})\"")
+            .find(text)?.groupValues?.get(1)
+        if (url.contains("tiktok") && tiktokId != null) {
+            return@runCatching "https://www.tiktok.com/@i/video/" + tiktokId
+        }
+        null
     }.getOrNull()
 }

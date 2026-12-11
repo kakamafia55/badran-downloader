@@ -310,6 +310,14 @@ private fun AppRoot(initialUrl: String?) {
             }
         }
     }
+    var pendingLink by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<String?>?>(null) }
+    val linkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val resolved = result.data?.getStringExtra(WebLinkActivity.EXTRA_RESULT)
+        pendingLink?.complete(resolved?.takeIf { it.isNotBlank() })
+        pendingLink = null
+    }
     val folderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -412,10 +420,27 @@ private fun AppRoot(initialUrl: String?) {
             return
         }
         scope.launch {
+            val usable = withTimeoutOrNull(30_000L) {
+                var resolved = withContext(Dispatchers.IO) { Links.resolve(link) }
+                if (Links.looksRedirect(resolved)) {
+                    // A share page that only jumps through JavaScript: follow it in a WebView.
+                    val deferred = kotlinx.coroutines.CompletableDeferred<String?>()
+                    pendingLink = deferred
+                    linkLauncher.launch(
+                        Intent(ctx, WebLinkActivity::class.java).putExtra(WebLinkActivity.EXTRA_URL, resolved)
+                    )
+                    val fromWeb = deferred.await()
+                    if (!fromWeb.isNullOrBlank()) resolved = fromWeb
+                }
+                runCatching {
+                    Diag.write(ctx, "LINK", link + " -> " + resolved)
+                }
+                resolved
+            } ?: link
             val result = withTimeoutOrNull(120_000L) {
                 withContext(Dispatchers.IO) {
                     runCatching { Engine.ensureReady(ctx) }
-                    runCatching { Engine.probe(link) }
+                    runCatching { Engine.probe(usable) }
                 }
             }
             loading = false
