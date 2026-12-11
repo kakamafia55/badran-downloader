@@ -24,15 +24,64 @@ data class MediaInfo(
     val audioFormats: List<MediaFormat>
 )
 
+/** A failure with a short human sentence for the screen and the raw log kept for "Details". */
+class EngineError(val friendly: String, val detail: String) : Exception(friendly)
+
 object Engine {
 
-    /** Reads what the link actually offers. Throws on unsupported or blocked links. */
+    private fun friendlyMessage(raw: String, platform: String): String {
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("cookies") || lower.contains("login required") ||
+                lower.contains("rate-limit") || lower.contains("rate limit") ||
+                lower.contains("requested content is not available") ->
+                if (platform == "Instagram" || platform == "Facebook")
+                    "This post needs you signed in. Tap Connect $platform, sign in on the platform's own page, then try again."
+                else
+                    "This post needs a signed-in session. Connect the platform, then try again."
+
+            lower.contains("private") -> "This account is private, so it can't be downloaded."
+            lower.contains("unsupported url") -> "This link isn't supported yet."
+            lower.contains("video unavailable") || lower.contains("has been removed") ->
+                "This post is unavailable or was removed."
+            lower.contains("http error 404") -> "This post was not found."
+            lower.contains("timed out") || lower.contains("timeout") ->
+                "The connection timed out. Check your internet and try again."
+            lower.contains("unable to download") || lower.contains("network") ->
+                "Couldn't reach the platform. Check your internet and try again."
+            else -> "Couldn't read this link. Open the original app to check the post."
+        }
+    }
+
+    private fun cookieOption(url: String, request: YoutubeDLRequest) {
+        val platform = Repo.platformOf(url)
+        val host = Cookies.hostFor(platform) ?: return
+        val path = Cookies.path(BadranAppHolder.ctx, host) ?: return
+        request.addOption("--cookies", path)
+    }
+
+    /** Reads what the link actually offers. Throws EngineError with a human message. */
     fun probe(url: String): MediaInfo {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
+        cookieOption(url, request)
         request.addOption("-J")
-        val response = YoutubeDL.getInstance().execute(request)
-        val json = JSONObject(response.out)
+
+        val response = try {
+            YoutubeDL.getInstance().execute(request)
+        } catch (t: Throwable) {
+            val raw = t.message ?: "unknown error"
+            throw EngineError(friendlyMessage(raw, Repo.platformOf(url)), raw)
+        }
+
+        val json = try {
+            JSONObject(response.out)
+        } catch (t: Throwable) {
+            throw EngineError(
+                "Couldn't read this link. Open the original app to check the post.",
+                response.err.ifBlank { response.out }
+            )
+        }
 
         val title = json.optString("title").ifBlank { "Untitled" }
         val uploader = json.optString("uploader").ifBlank { json.optString("channel") }
@@ -78,10 +127,7 @@ object Engine {
         return MediaInfo(url, title, uploader, thumb, duration, videoList, audioList)
     }
 
-    /**
-     * Downloads one item. Returns the finished file.
-     * progress is 0..100, eta in seconds.
-     */
+    /** Downloads one item. Returns the finished file. progress is 0..100, eta in seconds. */
     fun download(
         url: String,
         formatId: String?,
@@ -96,6 +142,7 @@ object Engine {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
         request.addOption("--no-mtime")
+        cookieOption(url, request)
         request.addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
         if (audioOnly) {
             request.addOption("-f", "bestaudio/best")
@@ -110,24 +157,41 @@ object Engine {
             request.addOption("--merge-output-format", "mp4")
         }
 
-        YoutubeDL.getInstance().execute(request, processId) { progress, eta, _ ->
-            onProgress(progress, eta)
+        try {
+            YoutubeDL.getInstance().execute(request, processId) { progress, eta, _ ->
+                onProgress(progress, eta)
+            }
+        } catch (t: Throwable) {
+            val raw = t.message ?: "unknown error"
+            throw EngineError(friendlyMessage(raw, Repo.platformOf(url)), raw)
         }
 
         val fresh = outDir.listFiles()?.filter { it.isFile && !before.contains(it.name) } ?: emptyList()
         return fresh.maxByOrNull { it.lastModified() }
             ?: outDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
-            ?: throw IllegalStateException("Download finished but no file was written")
+            ?: throw EngineError("Download finished but no file was written.", "no output file in ${outDir.absolutePath}")
     }
 
     fun updateEngine(): String {
         YoutubeDL.getInstance().updateYoutubeDL(BadranAppHolder.ctx, YoutubeDL.UpdateChannel.STABLE)
-        return YoutubeDL.getInstance().version(BadranAppHolder.ctx) ?: "updated"
+        return engineVersion()
     }
 
     fun engineVersion(): String = try {
         YoutubeDL.getInstance().version(BadranAppHolder.ctx) ?: "unknown"
     } catch (t: Throwable) {
         "unavailable"
+    }
+
+    /** True when the bundled engine has never been refreshed on this device. */
+    fun needsEngineRefresh(ctx: android.content.Context, maxAgeDays: Long = 3): Boolean {
+        val prefs = ctx.getSharedPreferences("badran", 0)
+        val last = prefs.getLong("engine_checked_at", 0L)
+        val age = System.currentTimeMillis() - last
+        return last == 0L || age > maxAgeDays * 24L * 3600L * 1000L
+    }
+
+    fun markEngineChecked(ctx: android.content.Context) {
+        ctx.getSharedPreferences("badran", 0).edit().putLong("engine_checked_at", System.currentTimeMillis()).apply()
     }
 }

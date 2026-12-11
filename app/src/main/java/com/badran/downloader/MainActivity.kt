@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -135,6 +137,12 @@ private fun AppRoot(initialUrl: String?) {
     var engineVersion by remember { mutableStateOf(Engine.engineVersion()) }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var showQuality by remember { mutableStateOf(false) }
+    var showPlatforms by remember { mutableStateOf(false) }
+    var errorDetail by remember { mutableStateOf<String?>(null) }
+    var showErrorDetail by remember { mutableStateOf(false) }
+    var loginPlatform by remember { mutableStateOf<String?>(null) }
+    var connected by remember { mutableStateOf(listOf<String>()) }
 
     fun probe(target: String) {
         val link = firstUrl(target)
@@ -154,14 +162,27 @@ private fun AppRoot(initialUrl: String?) {
                     selected = found.videoFormats.firstOrNull()
                     audioOnly = false
                 }
-            }.onFailure { error = it.message ?: "Couldn't read this link" }
+            }.onFailure {
+                error = it.message ?: "Couldn't read this link"
+                errorDetail = (it as? EngineError)?.detail
+                showErrorDetail = false
+            }
         }
     }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
+            if (Engine.needsEngineRefresh(ctx)) {
+                runCatching { Engine.updateEngine() }
+                Engine.markEngineChecked(ctx)
+            }
+            connected = listOfNotNull(
+                "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
+                "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
+            )
             runCatching { Updater.checkAndInstall(ctx) { msg -> updateStatus = msg } }
         }
+        engineVersion = Engine.engineVersion()
     }
 
     LaunchedEffect(initialUrl) {
@@ -174,7 +195,21 @@ private fun AppRoot(initialUrl: String?) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             val current = info
+            val platformLogin = loginPlatform
             when {
+                platformLogin != null -> LoginScreen(
+                    platform = platformLogin,
+                    onDone = { ok ->
+                        if (ok) {
+                            connected = listOfNotNull(
+                                "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
+                                "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
+                            )
+                        }
+                        loginPlatform = null
+                    },
+                    onBack = { loginPlatform = null }
+                )
                 current != null -> ResultScreen(
                     info = current,
                     selected = selected,
@@ -195,7 +230,8 @@ private fun AppRoot(initialUrl: String?) {
                     onOpenOriginal = {
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current.url))) }
                     },
-                    onBack = { info = null }
+                    onBack = { info = null },
+                    onOpenQuality = { showQuality = true }
                 )
 
                 tab == 0 -> HomeScreen(
@@ -218,6 +254,8 @@ private fun AppRoot(initialUrl: String?) {
 
                 tab == 1 -> DownloadsScreen(items)
 
+                showPlatforms -> PlatformScreen(onBack = { showPlatforms = false })
+
                 else -> SettingsScreen(
                     engineVersion = engineVersion,
                     cacheBytes = cacheBytes,
@@ -227,7 +265,26 @@ private fun AppRoot(initialUrl: String?) {
                             withContext(Dispatchers.IO) { runCatching { Engine.updateEngine() } }
                             engineVersion = Engine.engineVersion()
                         }
-                    }
+                    },
+                    onOpenPlatforms = { showPlatforms = true },
+                    connected = connected,
+                    onConnect = { loginPlatform = it }
+                )
+            }
+
+            val currentInfo = info
+            if (showQuality && currentInfo != null) {
+                QualitySheet(
+                    info = currentInfo,
+                    selected = selected,
+                    audioOnly = audioOnly,
+                    onPickFormat = { selected = it; audioOnly = false; showQuality = false },
+                    onPickAudio = {
+                        audioOnly = true
+                        selected = currentInfo.audioFormats.firstOrNull()
+                        showQuality = false
+                    },
+                    onDismiss = { showQuality = false }
                 )
             }
         }
@@ -387,7 +444,28 @@ private fun HomeScreen(
                 Column(Modifier.padding(14.dp)) {
                     Text("Can't download this link", color = Color(0xFFFF9AAE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text(error, color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
+                    Text(error ?: "", color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
+                    if (errorDetail != null) {
+                        Spacer(Modifier.height(2.dp))
+                        TextButton(onClick = { showErrorDetail = !showErrorDetail }) {
+                            Text(
+                                if (showErrorDetail) "Hide details" else "Details",
+                                color = Violet,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (showErrorDetail) {
+                            Text(
+                                errorDetail ?: "",
+                                color = Color(0xFF7E849C),
+                                fontSize = 9.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 12,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -473,8 +551,9 @@ private fun DownloadRow(item: DownloadItem) {
             )
             if (item.status == DStatus.RUNNING) {
                 Spacer(Modifier.height(6.dp))
+                val animatedProgress by animateFloatAsState(targetValue = item.progress / 100f, label = "progress")
                 LinearProgressIndicator(
-                    progress = { item.progress / 100f },
+                    progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -496,7 +575,8 @@ private fun ResultScreen(
     onPickAudio: () -> Unit,
     onDownload: () -> Unit,
     onOpenOriginal: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenQuality: () -> Unit
 ) {
     Column(
         Modifier
@@ -547,6 +627,10 @@ private fun ResultScreen(
             if (info.audioFormats.isNotEmpty()) {
                 Chip(text = "Audio", active = audioOnly, onClick = onPickAudio)
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onOpenQuality) {
+            Text("All formats and sizes", color = Violet, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
         val sizeText = if (audioOnly) formatSize(info.audioFormats.firstOrNull()?.sizeBytes)
@@ -662,7 +746,10 @@ private fun SettingsScreen(
     engineVersion: String,
     cacheBytes: Long,
     onClearCache: () -> Unit,
-    onUpdateEngine: () -> Unit
+    onUpdateEngine: () -> Unit,
+    onOpenPlatforms: () -> Unit,
+    connected: List<String>,
+    onConnect: (String) -> Unit
 ) {
     Column(
         Modifier
@@ -674,10 +761,22 @@ private fun SettingsScreen(
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
         Spacer(Modifier.height(16.dp))
 
+        SettingRow(
+            "Instagram",
+            if (connected.contains("Instagram")) "Signed in on this device" else "Sign in to download posts that need a session",
+            if (connected.contains("Instagram")) "Connected" else "Connect",
+            { onConnect("Instagram") }
+        )
+        SettingRow(
+            "Facebook",
+            if (connected.contains("Facebook")) "Signed in on this device" else "Sign in for public videos that need a session",
+            if (connected.contains("Facebook")) "Connected" else "Connect",
+            { onConnect("Facebook") }
+        )
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow("Save to", "Downloads/Badran", "", {})
-        SettingRow("Supported platforms", "TikTok · Instagram · Facebook · X · 1,000+ sites", "", {})
+        SettingRow("Supported platforms", "TikTok · Instagram · Facebook · X · 1,000+ sites", "See all", onOpenPlatforms)
 
         Spacer(Modifier.height(18.dp))
         Text(
@@ -716,5 +815,186 @@ private fun SettingRow(title: String, subtitle: String, action: String, onClick:
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) { Text(action, color = Violet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
         }
+    }
+}
+
+
+@Composable
+private fun QualitySheet(
+    info: MediaInfo,
+    selected: MediaFormat?,
+    audioOnly: Boolean,
+    onPickFormat: (MediaFormat) -> Unit,
+    onPickAudio: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Surface1)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
+            Box(
+                Modifier
+                    .width(44.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.25f))
+                    .align(Alignment.CenterHorizontally)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Choose quality", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                Repo.platformOf(info.url) + " · " + (info.durationSec / 60) + ":" +
+                    (info.durationSec % 60).toString().padStart(2, '0') + " · available formats",
+                fontSize = 11.sp,
+                color = TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(14.dp))
+
+            info.videoFormats.forEach { f ->
+                FormatRow(
+                    title = f.label,
+                    detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes), f.note)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    active = !audioOnly && selected?.id == f.id
+                ) { onPickFormat(f) }
+            }
+            info.audioFormats.take(2).forEach { f ->
+                FormatRow(
+                    title = "Audio",
+                    detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes)).filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    active = audioOnly
+                ) { onPickAudio() }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text("DONE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormatRow(title: String, detail: String, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (active) Violet.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
+            .border(
+                1.dp,
+                if (active) Violet else Color.White.copy(alpha = 0.07f),
+                RoundedCornerShape(16.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = TextMain, modifier = Modifier.width(70.dp))
+        Text(detail, fontSize = 10.5.sp, color = TextMuted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (active) Violet else Color.Transparent)
+                .border(1.5.dp, if (active) Violet else Color.White.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (active) Text("✓", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PlatformScreen(onBack: () -> Unit) {
+    val rows = listOf(
+        Triple("TikTok", "Video · photo · audio", "WORKS"),
+        Triple("Instagram", "Reels · photos · carousels", "WORKS"),
+        Triple("Facebook", "Public videos only", "PARTLY"),
+        Triple("YouTube", "Opens in YouTube", "VIEW ONLY"),
+        Triple("X", "Public videos and GIFs", "WORKS"),
+        Triple("1,000+ other sites", "Vimeo, SoundCloud, Twitch clips", "WORKS")
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.weight(1f))
+            Text("ENGINE " + Engine.engineVersion(), color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Platform support", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Public content only. Private accounts and logins are never bypassed.",
+            fontSize = 11.sp,
+            color = TextMuted
+        )
+        Spacer(Modifier.height(14.dp))
+        rows.forEach { (name, detail, state) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 9.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Surface1)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                    Spacer(Modifier.height(2.dp))
+                    Text(detail, fontSize = 10.5.sp, color = TextMuted)
+                }
+                val tint = when (state) {
+                    "WORKS" -> Green
+                    "PARTLY" -> Color(0xFFFFC078)
+                    else -> Color(0xFFFF9AAE)
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tint.copy(alpha = 0.15f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(state, color = tint, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "YouTube does not allow other apps to download its videos. Premium saves them for offline.",
+            fontSize = 10.5.sp,
+            color = TextMuted,
+            lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(20.dp))
     }
 }

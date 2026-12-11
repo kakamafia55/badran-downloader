@@ -26,6 +26,7 @@ data class DownloadItem(
     val path: String? = null,
     val sizeBytes: Long = 0L,
     val error: String? = null,
+    val savedTo: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -88,8 +89,15 @@ object Repo {
                 processId = id,
                 onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
             )
+            val publicPath = MediaSaver.publish(ctx, file)
             update(id) {
-                it.copy(status = DStatus.DONE, progress = 100f, path = file.absolutePath, sizeBytes = file.length())
+                it.copy(
+                    status = DStatus.DONE,
+                    progress = 100f,
+                    path = file.absolutePath,
+                    savedTo = publicPath,
+                    sizeBytes = file.length()
+                )
             }
         } catch (t: Throwable) {
             update(id) { it.copy(status = DStatus.FAILED, error = t.message ?: "Download failed") }
