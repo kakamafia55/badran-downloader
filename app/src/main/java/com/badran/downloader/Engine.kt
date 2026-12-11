@@ -146,37 +146,91 @@ object Engine {
         if (!outDir.exists()) outDir.mkdirs()
         val before = outDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
 
-        val request = YoutubeDLRequest(url)
-        request.addOption("--no-playlist")
-        request.addOption("--no-mtime")
-        cookieOption(url, request)
-        request.addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
-        if (audioOnly) {
-            request.addOption("-f", "bestaudio/best")
-            request.addOption("-x")
-            request.addOption("--audio-format", "mp3")
-            request.addOption("--audio-quality", "0")
-        } else if (!formatId.isNullOrBlank()) {
-            request.addOption("-f", "$formatId+bestaudio/$formatId")
-            request.addOption("--merge-output-format", "mp4")
-        } else {
-            request.addOption("-f", "bv*+ba/b")
-            request.addOption("--merge-output-format", "mp4")
+        fun buildRequest(id: String?, audio: Boolean, progressive: Boolean): YoutubeDLRequest {
+            val request = YoutubeDLRequest(url)
+            request.addOption("--no-playlist")
+            request.addOption("--no-mtime")
+            cookieOption(url, request)
+            request.addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
+            when {
+                audio -> {
+                    request.addOption("-f", "bestaudio/best")
+                    request.addOption("-x")
+                    request.addOption("--audio-format", "mp3")
+                    request.addOption("--audio-quality", "0")
+                }
+                progressive -> {
+                    // One file that already carries both tracks: no merge needed.
+                    request.addOption("-f", "b[ext=mp4]/b[ext=webm]/b")
+                }
+                !id.isNullOrBlank() -> {
+                    request.addOption("-f", "$id+bestaudio/$id/b")
+                    request.addOption("--merge-output-format", "mp4")
+                }
+                else -> {
+                    request.addOption("-f", "bv*+ba/b")
+                    request.addOption("--merge-output-format", "mp4")
+                }
+            }
+            return request
         }
 
-        try {
+        fun execute(request: YoutubeDLRequest) {
             YoutubeDL.getInstance().execute(request, processId) { progress, eta, _ ->
                 onProgress(progress, eta)
             }
-        } catch (t: Throwable) {
-            val raw = t.message ?: "unknown error"
-            throw EngineError(friendlyMessage(raw, Repo.platformOf(url)), raw)
         }
 
-        val fresh = outDir.listFiles()?.filter { it.isFile && !before.contains(it.name) } ?: emptyList()
-        return fresh.maxByOrNull { it.lastModified() }
-            ?: outDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
-            ?: throw EngineError("Download finished but no file was written.", "no output file in ${outDir.absolutePath}")
+        fun fresh(): List<File> =
+            (outDir.listFiles()?.filter { it.isFile && !before.contains(it.name) } ?: emptyList())
+                .filterNot {
+                    it.name.endsWith(".part") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp")
+                }
+
+        fun ofKind(files: List<File>, audio: Boolean): List<File> = files.filter {
+            val mime = MediaSaver.mimeOf(it.name)
+            if (audio) mime.startsWith("audio/") else mime.startsWith("video/")
+        }
+
+        fun runOrThrow(request: YoutubeDLRequest) {
+            try {
+                execute(request)
+            } catch (t: Throwable) {
+                val raw = t.message ?: "unknown error"
+                throw EngineError(friendlyMessage(raw, Repo.platformOf(url)), raw)
+            }
+        }
+
+        runOrThrow(buildRequest(formatId, audioOnly, false))
+
+        var files = fresh()
+        var videoFiles = ofKind(files, false)
+        var audioFiles = ofKind(files, true)
+
+        // Instagram and other DASH sources hand out separate streams. If they are still lying
+        // around as two files, the merge did not happen, so ask for a progressive file instead.
+        if (!audioOnly && videoFiles.isNotEmpty() && audioFiles.isNotEmpty()) {
+            runOrThrow(buildRequest(null, false, true))
+            files = fresh()
+            videoFiles = ofKind(files, false)
+            audioFiles = ofKind(files, true)
+        }
+
+        val result = if (audioOnly) {
+            audioFiles.maxByOrNull { it.length() }
+        } else {
+            videoFiles.maxByOrNull { it.length() }
+        } ?: throw EngineError(
+            if (audioOnly) "The audio track couldn't be saved. Try again."
+            else "This post's video and audio streams couldn't be joined. Try another quality.",
+            "no matching output in " + outDir.absolutePath + ": " + files.joinToString { it.name }
+        )
+
+        // Remove the single-stream leftovers so the folder only holds finished files.
+        files.filter { it != result && it.length() <= result.length() }.forEach {
+            runCatching { it.delete() }
+        }
+        return result
     }
 
     fun updateEngine(): String {

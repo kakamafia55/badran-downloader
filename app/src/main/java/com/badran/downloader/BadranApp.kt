@@ -2,6 +2,7 @@ package com.badran.downloader
 
 import android.app.Application
 import android.util.Log
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 
 class BadranApp : Application() {
@@ -12,6 +13,11 @@ class BadranApp : Application() {
             YoutubeDL.getInstance().init(this)
         } catch (t: Throwable) {
             Log.e(TAG, "yt-dlp engine init failed", t)
+        }
+        try {
+            FFmpeg.getInstance().init(this)
+        } catch (t: Throwable) {
+            Log.e(TAG, "ffmpeg init failed", t)
         }
         runCatching { Repo.load(this) }
     }

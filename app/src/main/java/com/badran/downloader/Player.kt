@@ -15,13 +15,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,9 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,6 +60,7 @@ import com.badran.downloader.ui.Surface1
 import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
 import com.badran.downloader.ui.Violet
+import kotlinx.coroutines.delay
 import java.io.File
 
 fun isImageFile(path: String) =
@@ -78,6 +92,14 @@ private fun openExternally(ctx: Context, uri: Uri, mime: String) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { ctx.startActivity(intent) }
+}
+
+private fun clock(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val total = ms / 1000
+    val m = total / 60
+    val s = total % 60
+    return m.toString() + ":" + (if (s < 10) "0" else "") + s
 }
 
 /** Plays a downloaded video or audio file inside the app, and shows images full size. */
@@ -145,7 +167,7 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
                         ExoPlayer.Builder(ctx).build().apply {
                             setMediaItem(MediaItem.fromUri(source))
                             prepare()
-                            playWhenReady = true
+                            playWhenReady = !audio
                             addListener(object : Player.Listener {
                                 override fun onPlayerError(error: PlaybackException) {
                                     playError = "This file can't be played here. Try opening it in another app."
@@ -156,30 +178,29 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
                     DisposableEffect(source) {
                         onDispose { player.release() }
                     }
-                    Column(Modifier.fillMaxWidth()) {
-                        AndroidView(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (audio) Modifier.height(150.dp) else Modifier.aspectRatio(16f / 9f))
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Surface1),
-                            factory = { c ->
-                                PlayerView(c).apply {
-                                    this.player = player
-                                    useController = true
-                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    val err = playError
+                    if (audio) {
+                        AudioPlayer(player = player, item = item, error = err)
+                    } else {
+                        Column(Modifier.fillMaxWidth()) {
+                            AndroidView(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Surface1),
+                                factory = { c ->
+                                    PlayerView(c).apply {
+                                        this.player = player
+                                        useController = true
+                                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                    }
                                 }
+                            )
+                            if (err != null) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(err, color = TextMuted, fontSize = 11.sp)
                             }
-                        )
-                        val err = playError
-                        if (err != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(err, color = TextMuted, fontSize = 11.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { openExternally(ctx, source, MediaSaver.mimeOf(name)) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                            ) { Text("Open in another app", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
@@ -187,15 +208,6 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
         }
 
         Column(Modifier.padding(18.dp)) {
-            Text(item.title, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                item.platform + " · " + item.quality + " · " + (item.savedTo ?: ""),
-                color = TextMuted,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(10.dp))
             val openable = source
             if (openable != null) {
                 Button(
@@ -205,6 +217,113 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
                     Text("Open with another app", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+}
+
+/** Audio gets its own screen: artwork, title, seek bar and one big play button. */
+@Composable
+private fun AudioPlayer(player: ExoPlayer, item: DownloadItem, error: String?) {
+    var playing by remember { mutableStateOf(player.isPlaying) }
+    var position by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(0L) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(player) {
+        while (true) {
+            position = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+            duration = runCatching { player.duration }.getOrDefault(0L).coerceAtLeast(0L)
+            delay(400)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .size(180.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Surface1),
+            contentAlignment = Alignment.Center
+        ) {
+            val thumb = item.thumb
+            if (!thumb.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text("♪", color = Violet, fontSize = 54.sp)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            item.title,
+            color = TextMain,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(item.platform + " · " + item.quality, color = TextMuted, fontSize = 10.5.sp)
+
+        Spacer(Modifier.height(14.dp))
+        val max = if (duration > 0L) duration.toFloat() else 1f
+        Slider(
+            value = position.coerceAtMost(duration.coerceAtLeast(1L)).toFloat(),
+            onValueChange = { player.seekTo(it.toLong()) },
+            valueRange = 0f..max,
+            colors = SliderDefaults.colors(
+                thumbColor = Violet,
+                activeTrackColor = Violet,
+                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(clock(position), color = TextMuted, fontSize = 10.sp)
+            Spacer(Modifier.weight(1f))
+            Text(clock(duration), color = TextMuted, fontSize = 10.sp)
+        }
+
+        Spacer(Modifier.height(10.dp))
+        IconButton(
+            onClick = {
+                if (player.isPlaying) player.pause() else player.play()
+                playing = player.isPlaying
+            },
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(Violet)
+        ) {
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) "Pause" else "Play",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(error, color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
         }
     }
 }
