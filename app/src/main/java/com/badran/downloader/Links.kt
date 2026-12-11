@@ -15,7 +15,19 @@ object Links {
         "vm.tiktok.com", "vt.tiktok.com", "t.tiktok.com",
         "fb.watch", "fb.me", "t.co", "youtu.be", "bit.ly", "tinyurl.com",
         "instagram.com/share", "l.instagram.com", "instagr.am",
-        "spotify.link", "link.medium.com", "pin.it", "redd.it", "x.gd"
+        "spotify.link", "link.medium.com", "pin.it", "redd.it"
+    )
+
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/124.0 Mobile Safari/537.36"
+
+    private val postPatterns = listOf(
+        "https://www\\.instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+",
+        "https://(?:www\\.)?tiktok\\.com/@[A-Za-z0-9_.]+/video/[0-9]+",
+        "https://(?:www\\.|m\\.)?facebook\\.com/[^\"' ]*?/videos?/[0-9]+",
+        "https://(?:www\\.)?youtube\\.com/watch\\?v=[A-Za-z0-9_-]+",
+        "https://(?:www\\.)?youtu\\.be/[A-Za-z0-9_-]+"
     )
 
     fun looksRedirect(url: String): Boolean {
@@ -27,25 +39,23 @@ object Links {
     fun resolve(url: String, timeoutMs: Int = 8000): String {
         if (!url.startsWith("http")) return url
         if (!looksRedirect(url)) return url
-        val followed = follow(url, "GET", timeoutMs)
-        if (followed != null && followed != url && !looksRedirect(followed)) return followed
-        return followed ?: url
+        val followed = follow(url, timeoutMs) ?: url
+        if (!looksRedirect(followed)) return followed
+        // Instagram and TikTok often answer with a page that carries the real post address
+        // instead of a redirect header, so read the page and look for it.
+        return scanPage(followed, timeoutMs) ?: followed
     }
 
-    private fun follow(url: String, method: String, timeoutMs: Int): String? = runCatching {
+    private fun follow(url: String, timeoutMs: Int): String? = runCatching {
         var current = url
         var hops = 0
         while (hops < 6) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
+                requestMethod = "GET"
                 instanceFollowRedirects = false
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                        "Chrome/124.0 Mobile Safari/537.36"
-                )
+                setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
             }
             val code = conn.responseCode
@@ -61,11 +71,35 @@ object Links {
         current
     }.getOrNull()
 
-    /** True when the address points at a single post we can hand to the engine. */
-    fun looksLikePost(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.contains("/reel/") || lower.contains("/reels/") || lower.contains("/p/") ||
-            lower.contains("/tv/") || lower.contains("/video/") || lower.contains("/status/") ||
-            lower.contains("/watch") || lower.contains("v=") || lower.contains("/share/video/")
-    }
+    /** Pulls the real post address out of the page we landed on. */
+    private fun scanPage(url: String, timeoutMs: Int): String? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            setRequestProperty("User-Agent", UA)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+        }
+        val body = conn.inputStream.use { input ->
+            val buffer = ByteArray(96 * 1024)
+            var total = 0
+            while (total < buffer.size) {
+                val n = input.read(buffer, total, buffer.size - total)
+                if (n <= 0) break
+                total += n
+            }
+            String(buffer, 0, total, Charsets.UTF_8)
+        }
+        conn.disconnect()
+        val direct = postPatterns.asSequence()
+            .flatMap { pattern -> Regex(pattern).findAll(body).map { it.value } }
+            .firstOrNull()
+        if (direct != null) return@runCatching direct.replace("\\/", "/")
+        val refresh = Regex("url=([^\"'>\\s]+)", RegexOption.IGNORE_CASE)
+            .findAll(body)
+            .map { it.groupValues[1] }
+            .firstOrNull { it.startsWith("http") }
+        refresh?.replace("\\/", "/")?.replace("&amp;", "&")
+    }.getOrNull()
 }
