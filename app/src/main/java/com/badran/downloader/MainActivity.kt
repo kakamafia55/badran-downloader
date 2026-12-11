@@ -111,8 +111,15 @@ class MainActivity : ComponentActivity() {
         BadranAppHolder.ctx = applicationContext
         DownloadService.ensureChannel(this)
         readShare(intent)
+        AppTheme.mode.value = Prefs.themeMode(this)
+        Lang.current.value = Prefs.language(this)
         setContent {
-            BadranTheme {
+            val dark = when (AppTheme.mode.value) {
+                "light" -> false
+                "dark" -> true
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            BadranTheme(dark = dark) {
                 Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
                     AppRoot(sharedUrl)
                 }
@@ -147,12 +154,33 @@ private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
             item.contentUri?.let { android.net.Uri.parse(it) }
         } ?: return
         val mime = MediaSaver.mimeOf(item.savedTo ?: path ?: item.title)
+
+        fun direct(pkg: String) = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            setPackage(pkg)
+        }
+
+        // WhatsApp, Facebook and Instagram first when they are installed.
+        val directTargets = listOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.facebook.katana",
+            "com.instagram.android"
+        ).filter { pkg ->
+            runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+        }.map { direct(it) }.toTypedArray()
+
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(send, "Share"))
+        val chooser = Intent.createChooser(send, "Share").apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, directTargets)
+        }
+        ctx.startActivity(chooser)
     }
 }
 
@@ -185,6 +213,10 @@ private fun AppRoot(initialUrl: String?) {
     var saveFolder by remember { mutableStateOf<String?>(null) }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
     var batchInfo by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var storageOpen by remember { mutableStateOf(false) }
+    var audioQualityState by remember { mutableStateOf(Prefs.audioQuality(ctx)) }
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -354,6 +386,7 @@ private fun AppRoot(initialUrl: String?) {
             val route = when {
                 nowPlaying != null -> "player"
                 browserOpen -> "browser"
+                storageOpen -> "storage"
                 current != null -> "result"
                 tab == 0 -> "home"
                 tab == 1 -> "downloads"
@@ -369,9 +402,21 @@ private fun AppRoot(initialUrl: String?) {
                             onDelete = {
                                 Repo.remove(now.id)
                                 playing = null
+                            },
+                            onRename = {
+                                renameTarget = now
+                                renameText = (now.savedTo ?: now.title).substringAfterLast('/').substringBeforeLast('.')
                             }
                         )
                     }
+
+                    "storage" -> StorageScreen(
+                        items = items,
+                        onBack = { storageOpen = false },
+                        onDelete = { Repo.remove(it.id) },
+                        onDeleteAll = { items.filter { it.status == DStatus.DONE }.forEach { d -> Repo.remove(d.id) } },
+                        onPlay = { playing = it }
+                    )
 
                     "browser" -> BrowserScreen(
                         startUrl = url,
@@ -481,8 +526,36 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         saveFolder = saveFolder,
                         onChooseFolder = { folderLauncher.launch(null) },
-                        storageLabel = items.count { it.status == DStatus.DONE }.toString() + " files · " +
+                        storageLabel = items.count { it.status == DStatus.DONE }.toString() +
+                            Lang.t(" files · ", " ملف · ") +
                             formatSize(items.filter { it.status == DStatus.DONE }.sumOf { it.sizeBytes }),
+                        onToggleLanguage = {
+                            val next = if (Lang.isArabic) "en" else "ar"
+                            Lang.current.value = next
+                            Prefs.setLanguage(ctx, next)
+                        },
+                        onCycleTheme = {
+                            val next = when (AppTheme.mode.value) {
+                                "system" -> "light"
+                                "light" -> "dark"
+                                else -> "system"
+                            }
+                            AppTheme.mode.value = next
+                            Prefs.setThemeMode(ctx, next)
+                        },
+                        audioQuality = audioQualityState,
+                        onCycleAudioQuality = {
+                            val next = when (Prefs.audioQuality(ctx)) {
+                                "Best" -> "320"
+                                "320" -> "192"
+                                "192" -> "128"
+                                else -> "Best"
+                            }
+                            Prefs.setAudioQuality(ctx, next)
+                            audioQualityState = next
+                        },
+                        onOpenStorage = { storageOpen = true },
+                        themeMode = AppTheme.mode.value,
                         onSignOut = { platform ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -518,6 +591,52 @@ private fun AppRoot(initialUrl: String?) {
             }
         }
         BottomBar(tab) { tab = it }
+    }
+
+    val renaming = renameTarget
+    if (renaming != null) {
+        Dialog(onDismissRequest = { renameTarget = null }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Surface1)
+                    .padding(20.dp)
+            ) {
+                Text(Lang.t("Rename file", "غيّر اسم الملف"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Violet,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                        focusedContainerColor = Ink,
+                        unfocusedContainerColor = Ink,
+                        focusedTextColor = TextMain,
+                        unfocusedTextColor = TextMain
+                    )
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { renameTarget = null }, modifier = Modifier.weight(1f)) {
+                        Text(Lang.t("Cancel", "إلغاء"), color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            val target = renaming
+                            Repo.rename(ctx, target.id, renameText)
+                            renameTarget = null
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(Lang.t("Save", "حفظ"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
     }
 
     val release = pendingUpdate
@@ -1328,7 +1447,13 @@ private fun SettingsScreen(
     saveFolder: String?,
     onChooseFolder: () -> Unit,
     onSignOut: (String) -> Unit,
-    storageLabel: String
+    storageLabel: String,
+    onToggleLanguage: () -> Unit,
+    onCycleTheme: () -> Unit,
+    audioQuality: String,
+    onCycleAudioQuality: () -> Unit,
+    onOpenStorage: () -> Unit,
+    themeMode: String
 ) {
     Column(
         Modifier
@@ -1354,7 +1479,34 @@ private fun SettingsScreen(
             )
         }
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
-        SettingRow("Storage", storageLabel.ifBlank { "No saved files" }, "", {})
+        SettingRow(
+            Lang.t("Language", "اللغة"),
+            Lang.t("English interface", "الواجهة بالعربي"),
+            Lang.t("Switch", "تغيير"),
+            onToggleLanguage
+        )
+        SettingRow(
+            Lang.t("Theme", "الثيم"),
+            when (themeMode) {
+                "light" -> Lang.t("Light", "فاتح")
+                "dark" -> Lang.t("Dark", "غامق")
+                else -> Lang.t("Follows the phone", "بيتبع الموبايل")
+            },
+            Lang.t("Change", "تغيير"),
+            onCycleTheme
+        )
+        SettingRow(
+            Lang.t("Audio quality", "جودة الصوت"),
+            Lang.t("MP3 bitrate for audio-only downloads", "جودة MP3 للتحميل الصوتي"),
+            audioQuality,
+            onCycleAudioQuality
+        )
+        SettingRow(
+            Lang.t("Storage", "التخزين"),
+            storageLabel.ifBlank { Lang.t("No saved files", "مفيش ملفات") },
+            Lang.t("Manage", "إدارة"),
+            onOpenStorage
+        )
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow(
             "Save to",
@@ -1508,6 +1660,155 @@ private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack
             modifier = Modifier.fillMaxWidth().padding(14.dp)
         ) {
             Text("Download this page", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+
+@Composable
+private fun StorageScreen(
+    items: List<DownloadItem>,
+    onBack: () -> Unit,
+    onDelete: (DownloadItem) -> Unit,
+    onDeleteAll: () -> Unit,
+    onPlay: (DownloadItem) -> Unit
+) {
+    val done = items.filter { it.status == DStatus.DONE }
+    val total = done.sumOf { it.sizeBytes }
+    var confirmAll by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) {
+                Text(if (Lang.isArabic) "رجوع" else "< Back", color = TextMuted, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                Lang.t("STORAGE", "التخزين"),
+                color = TextMuted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            Lang.t("Storage", "التخزين"),
+            fontSize = 21.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = TextMain
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            done.size.toString() + Lang.t(" files · ", " ملف · ") + formatSize(total),
+            color = TextMuted,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(14.dp))
+
+        if (done.isEmpty()) {
+            Text(Lang.t("No saved files yet.", "مفيش ملفات محفوظة لسه."), color = TextMuted, fontSize = 12.sp)
+        }
+
+        LazyColumn(Modifier.weight(1f)) {
+            items(done) { item ->
+                Row(
+                    Modifier
+                        .animateItem()
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Surface1)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).clickable { onPlay(item) }) {
+                        Text(
+                            item.title,
+                            color = TextMain,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            item.platform + " · " + formatSize(item.sizeBytes),
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Delete",
+                        tint = Color(0xFFFF9AAE),
+                        modifier = Modifier.size(21.dp).clickable { onDelete(item) }
+                    )
+                }
+            }
+        }
+
+        if (done.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Color(0x22FF5C7A))
+                    .clickable { confirmAll = true },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    Lang.t("Delete every saved file", "احذف كل الملفات المحفوظة"),
+                    color = Color(0xFFFF9AAE),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+
+    if (confirmAll) {
+        Dialog(onDismissRequest = { confirmAll = false }) {
+            Column(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(Surface1).padding(20.dp)
+            ) {
+                Text(
+                    Lang.t("Delete all files?", "تحذف كل الملفات؟"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    Lang.t(
+                        "The videos and photos go from the app list and the phone. This can't be undone.",
+                        "الفيديوهات والصور هتتشال من التطبيق ومن الموبايل. مش هينفع ترجع تاني."
+                    ),
+                    color = TextMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmAll = false }, modifier = Modifier.weight(1f)) {
+                        Text(Lang.t("Cancel", "إلغاء"), color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { confirmAll = false; onDeleteAll() },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3233F)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(Lang.t("Delete", "احذف"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 }

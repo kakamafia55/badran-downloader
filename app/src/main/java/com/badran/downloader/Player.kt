@@ -113,7 +113,12 @@ private fun clock(ms: Long): String {
 /** Plays a downloaded video or audio file inside the app, and shows images full size. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = {}) {
+fun PlayerScreen(
+    item: DownloadItem,
+    onBack: () -> Unit,
+    onDelete: () -> Unit = {},
+    onRename: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     val name = item.path ?: item.savedTo ?: item.title
     val audio = isAudioFile(name)
@@ -157,7 +162,12 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onBack) {
-                    Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(
+                        if (Lang.isArabic) "رجوع" else "< Back",
+                        color = TextMuted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text(
@@ -195,7 +205,9 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                     model = source,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { fullscreen = !fullscreen }
                 )
 
                 audio -> {
@@ -306,8 +318,29 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                                 .clickable { openExternally(ctx, openable, MediaSaver.mimeOf(name)) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Open with another app", color = TextMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                            Lang.t("Open with another app", "افتحه في تطبيق تاني"),
+                            color = TextMain,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         }
+                    }
+                    Box(
+                        Modifier
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Surface1)
+                            .clickable { onRename() }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            Lang.t("Rename", "تغيير الاسم"),
+                            color = TextMain,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     Box(
                         Modifier
@@ -315,10 +348,15 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                             .clip(RoundedCornerShape(15.dp))
                             .background(Color(0x22FF5C7A))
                             .clickable { onDelete() }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Delete", color = Color(0xFFFF9AAE), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            Lang.t("Delete", "حذف"),
+                            color = Color(0xFFFF9AAE),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

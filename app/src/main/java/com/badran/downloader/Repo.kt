@@ -98,6 +98,7 @@ object Repo {
                 audioOnly = item.audioOnly,
                 outDir = outputDir(ctx),
                 processId = id,
+                audioQuality = if (item.audioOnly) Prefs.audioQuality(ctx) else "Best",
                 onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
             )
             val published = MediaSaver.publish(ctx, file)
@@ -117,6 +118,25 @@ object Repo {
         }
         if (_items.value.none { it.status == DStatus.QUEUED || it.status == DStatus.RUNNING }) {
             runCatching { ctx.stopService(Intent(ctx, DownloadService::class.java)) }
+        }
+    }
+
+    /** Renames a finished file on disk and in MediaStore. */
+    fun rename(ctx: Context, id: String, newName: String) {
+        val item = _items.value.firstOrNull { it.id == id } ?: return
+        val clean = newName.trim().trimEnd('.').ifBlank { return }
+        runCatching {
+            val old = item.path?.let { File(it) }
+            if (old == null || !old.exists()) return@runCatching
+            val ext = old.extension
+            val fileName = if (ext.isNotBlank() && !clean.endsWith("." + ext)) clean + "." + ext else clean
+            val target = File(old.parentFile, fileName)
+            if (target.exists() && target != old) return@runCatching
+            if (!old.renameTo(target)) return@runCatching
+            MediaSaver.renamePublic(ctx, item.contentUri, fileName)
+            update(id) {
+                it.copy(path = target.absolutePath, savedTo = "Download/Badran/" + fileName)
+            }
         }
     }
 

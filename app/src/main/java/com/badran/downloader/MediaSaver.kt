@@ -71,6 +71,16 @@ object MediaSaver {
         ctx.contentResolver.openInputStream(uri)?.use { it.read() } != null
     }.getOrDefault(false)
 
+    fun renamePublic(ctx: Context, uriString: String?, newName: String) {
+        if (uriString.isNullOrBlank()) return
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+            }
+            ctx.contentResolver.update(Uri.parse(uriString), values, null, null)
+        }
+    }
+
     /** Finds the row we inserted earlier for this file name, so old downloads stay playable. */
     fun findContentUri(ctx: Context, name: String): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null

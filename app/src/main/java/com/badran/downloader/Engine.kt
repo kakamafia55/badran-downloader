@@ -170,6 +170,7 @@ object Engine {
         audioOnly: Boolean,
         outDir: File,
         processId: String,
+        audioQuality: String = "Best",
         onProgress: (Float, Long) -> Unit
     ): File {
         runCatching { ensureReady(BadranAppHolder.ctx) }
@@ -187,7 +188,13 @@ object Engine {
                     request.addOption("-f", "bestaudio/best")
                     request.addOption("-x")
                     request.addOption("--audio-format", "mp3")
-                    request.addOption("--audio-quality", "0")
+                    val bitrate = when (audioQuality) {
+                        "128" -> "128K"
+                        "192" -> "192K"
+                        "320" -> "320K"
+                        else -> "0"
+                    }
+                    request.addOption("--audio-quality", bitrate)
                 }
                 progressive -> {
                     // One file that already carries both tracks: no merge needed.
