@@ -1,8 +1,5 @@
 gradle errors:
-e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1655:22 This material API is experimental and is likely to change or to be removed in the future.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1748:9 This material API is experimental and is likely to change or to be removed in the future.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1750:26 This material API is experimental and is likely to change or to be removed in the future.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:76:31 Smart cast to 'kotlin.String' is impossible, because 'first' is a public API property declared in different module.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -35,5 +32,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 28s
+BUILD FAILED in 20s
 14 actionable tasks: 14 executed
