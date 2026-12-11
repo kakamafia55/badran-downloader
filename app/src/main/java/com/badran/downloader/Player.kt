@@ -1,6 +1,8 @@
 package com.badran.downloader
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -20,10 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -47,7 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -118,36 +126,62 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                 ?.let { MediaSaver.findContentUri(ctx, it) }
     }
     var playError by remember(source) { mutableStateOf<String?>(null) }
+    var fullscreen by remember { mutableStateOf(false) }
+    val activity = ctx as? Activity
 
-    Column(Modifier.fillMaxSize().background(Ink)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) {
-                Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    // Fullscreen goes landscape and hides the system bars; leaving it restores both.
+    DisposableEffect(fullscreen) {
+        if (activity != null) {
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (fullscreen) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                controller.show(WindowInsetsCompat.Type.systemBars())
             }
-            Spacer(Modifier.padding(horizontal = 4.dp))
-            Text(
-                if (image) "Image" else if (audio) "Audio" else "Video",
-                color = TextMain,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Spacer(Modifier.weight(1f))
+        }
+        onDispose {
+            if (activity != null) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else Ink)) {
+        if (!fullscreen) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text(
+                    if (image) "Image" else if (audio) "Audio" else "Video",
+                    color = TextMain,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.weight(1f))
+            }
         }
 
         Box(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 14.dp),
+                .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             when {
                 source == null -> Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("This file isn't on the phone any more.", color = TextMain, fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
@@ -162,18 +196,14 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                     model = source,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Surface1)
+                    modifier = Modifier.fillMaxSize()
                 )
 
-                else -> {
+                audio -> {
                     val player = remember(source) {
                         ExoPlayer.Builder(ctx).build().apply {
                             setMediaItem(MediaItem.fromUri(source))
                             prepare()
-                            playWhenReady = !audio
                             addListener(object : Player.Listener {
                                 override fun onPlayerError(error: PlaybackException) {
                                     playError = "This file can't be played here. Try opening it in another app."
@@ -181,69 +211,116 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = 
                             })
                         }
                     }
-                    DisposableEffect(source) {
-                        onDispose { player.release() }
+                    DisposableEffect(source) { onDispose { player.release() } }
+                    Column(
+                        Modifier.fillMaxSize().padding(18.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        AudioPlayer(player = player, item = item, error = playError)
                     }
-                    val err = playError
-                    if (audio) {
-                        AudioPlayer(player = player, item = item, error = err)
-                    } else {
-                        Column(Modifier.fillMaxWidth()) {
-                            AndroidView(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Surface1),
-                                factory = { c ->
-                                    PlayerView(c).apply {
-                                        this.player = player
-                                        useController = true
-                                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                    }
+                }
+
+                else -> {
+                    val player = remember(source) {
+                        ExoPlayer.Builder(ctx).build().apply {
+                            setMediaItem(MediaItem.fromUri(source))
+                            prepare()
+                            playWhenReady = true
+                            addListener(object : Player.Listener {
+                                override fun onPlayerError(error: PlaybackException) {
+                                    playError = "This file can't be played here. Try opening it in another app."
                                 }
-                            )
-                            if (err != null) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(err, color = TextMuted, fontSize = 11.sp)
-                            }
+                            })
                         }
                     }
+                    DisposableEffect(source) { onDispose { player.release() } }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { c ->
+                            PlayerView(c).apply {
+                                this.player = player
+                                useController = true
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            }
+                        }
+                    )
+                    if (playError != null) {
+                        Text(
+                            playError ?: "",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+
+            if (source != null && !audio) {
+                IconButton(
+                    onClick = { fullscreen = !fullscreen },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                ) {
+                    Icon(
+                        imageVector = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
 
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-            val openable = source
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (openable != null) {
+        if (!fullscreen) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(
+                    item.title,
+                    color = TextMain,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    item.platform + " · " + item.quality + " · " + (item.savedTo ?: ""),
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(10.dp))
+                val openable = source
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (openable != null) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Surface1)
+                                .clickable { openExternally(ctx, openable, MediaSaver.mimeOf(name)) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Open with another app", color = TextMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Box(
                         Modifier
-                            .weight(1f)
-                            .height(46.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(15.dp))
-                            .background(Surface1)
-                            .clickable { openExternally(ctx, openable, MediaSaver.mimeOf(name)) },
+                            .background(Color(0x22FF5C7A))
+                            .clickable { onDelete() }
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            "Open with another app",
-                            color = TextMain,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Delete", color = Color(0xFFFF9AAE), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
-                }
-                Box(
-                    Modifier
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Color(0x22FF5C7A))
-                        .clickable { onDelete() }
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Delete", color = Color(0xFFFF9AAE), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

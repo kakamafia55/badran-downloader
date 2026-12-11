@@ -119,7 +119,7 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                "The "Continue with Google" button is blocked inside apps by Google itself. " +
+                "Google blocks its sign-in button inside apps. " +
                     "If $platform only offers Google, open the page in your browser instead - " +
                     "but the app can't keep that session.",
                 color = TextMuted,
