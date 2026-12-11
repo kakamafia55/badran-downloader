@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -148,6 +149,7 @@ private fun AppRoot(initialUrl: String?) {
     var audioOnly by remember { mutableStateOf(false) }
     var engineVersion by remember { mutableStateOf("…") }
     var browserOpen by remember { mutableStateOf(false) }
+    val probeCache = remember { mutableMapOf<String, Pair<Long, MediaInfo>>() }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
@@ -168,14 +170,18 @@ private fun AppRoot(initialUrl: String?) {
         loading = true
         error = null
         info = null
+        val cached = probeCache[link]
+        if (cached != null && System.currentTimeMillis() - cached.first < 10 * 60 * 1000L) {
+            info = cached.second
+            selected = cached.second.videoFormats.firstOrNull()
+            audioOnly = false
+            loading = false
+            return
+        }
         scope.launch {
             val result = withTimeoutOrNull(120_000L) {
                 withContext(Dispatchers.IO) {
                     runCatching { Engine.ensureReady(ctx) }
-                    if (Engine.needsEngineRefresh(ctx)) {
-                        runCatching { Engine.updateEngine() }
-                        Engine.markEngineChecked(ctx)
-                    }
                     runCatching { Engine.probe(link) }
                 }
             }
@@ -192,6 +198,7 @@ private fun AppRoot(initialUrl: String?) {
                     info = found
                     selected = found.videoFormats.firstOrNull()
                     audioOnly = false
+                    probeCache[link] = System.currentTimeMillis() to found
                 }
             }
             engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
@@ -226,6 +233,20 @@ private fun AppRoot(initialUrl: String?) {
         if (!initialUrl.isNullOrBlank()) {
             tab = 0
             probe(initialUrl)
+        }
+    }
+
+    val canGoBack = playing != null || loginPlatform != null || browserOpen || info != null ||
+        showPlatforms || showQuality || tab != 0
+    BackHandler(enabled = canGoBack) {
+        when {
+            playing != null -> playing = null
+            loginPlatform != null -> loginPlatform = null
+            browserOpen -> browserOpen = false
+            info != null -> info = null
+            showPlatforms -> showPlatforms = false
+            showQuality -> showQuality = false
+            tab != 0 -> tab = 0
         }
     }
 
@@ -320,7 +341,9 @@ private fun AppRoot(initialUrl: String?) {
                         errorDetail = errorDetail,
                         showErrorDetail = showErrorDetail,
                         onToggleDetails = { showErrorDetail = !showErrorDetail },
-                        onOpenBrowser = { browserOpen = true }
+                        onOpenBrowser = { browserOpen = true },
+                        engineVersion = engineVersion,
+                        onPlay = { playing = it }
                     )
 
                     "downloads" -> DownloadsScreen(items, onPlay = { playing = it })
@@ -519,7 +542,9 @@ private fun HomeScreen(
     errorDetail: String?,
     showErrorDetail: Boolean,
     onToggleDetails: () -> Unit,
-    onOpenBrowser: () -> Unit
+    onOpenBrowser: () -> Unit,
+    engineVersion: String,
+    onPlay: (DownloadItem) -> Unit
 ) {
     Column(
         Modifier
@@ -712,7 +737,9 @@ private fun HomeScreen(
         if (recent.isEmpty()) {
             Text("Nothing downloaded yet.", color = TextMuted, fontSize = 12.sp)
         }
-        recent.forEach { item -> DownloadRow(item) }
+        recent.forEach { item ->
+            Box(Modifier.clickable { onPlay(item) }) { DownloadRow(item) }
+        }
 
         Spacer(Modifier.height(18.dp))
         Row(
@@ -733,14 +760,12 @@ private fun HomeScreen(
             Spacer(Modifier.width(11.dp))
             Column {
                 Text("Engine ready", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TextMain)
-                Text("yt-dlp $engineVersionLabel", fontSize = 10.5.sp, color = TextMuted)
+                Text("yt-dlp " + engineVersion, fontSize = 10.5.sp, color = TextMuted)
             }
         }
         Spacer(Modifier.height(16.dp))
     }
 }
-
-private val engineVersionLabel: String = Engine.engineVersion()
 
 @Composable
 private fun DownloadRow(item: DownloadItem) {
@@ -1076,6 +1101,11 @@ private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack
     var address by remember { mutableStateOf(startUrl) }
     var currentUrl by remember { mutableStateOf(startUrl) }
     var web by remember { mutableStateOf<WebView?>(null) }
+
+    BackHandler(enabled = true) {
+        val view = web
+        if (view != null && view.canGoBack()) view.goBack() else onBack()
+    }
 
     fun normalize(input: String): String {
         val t = input.trim()

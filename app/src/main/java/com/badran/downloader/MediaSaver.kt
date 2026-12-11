@@ -63,19 +63,26 @@ object MediaSaver {
     fun findContentUri(ctx: Context, name: String): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val projection = arrayOf(MediaStore.MediaColumns._ID)
-        val selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " +
-            MediaStore.MediaColumns.RELATIVE_PATH + "=?"
-        val args = arrayOf(name, FOLDER)
         val collections = listOf(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Downloads.EXTERNAL_CONTENT_URI
         )
-        for (collection in collections) {
-            runCatching {
-                ctx.contentResolver.query(collection, projection, selection, args, null)?.use { c ->
-                    if (c.moveToFirst()) return ContentUris.withAppendedId(collection, c.getLong(0))
+        // MediaStore keeps a trailing slash on RELATIVE_PATH, so match with LIKE, then by name alone.
+        val selections = listOf(
+            MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " +
+                MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?" to arrayOf(name, FOLDER + "%"),
+            MediaStore.MediaColumns.DISPLAY_NAME + "=?" to arrayOf(name)
+        )
+        for ((selection, args) in selections) {
+            for (collection in collections) {
+                runCatching {
+                    ctx.contentResolver.query(collection, projection, selection, args, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            return ContentUris.withAppendedId(collection, c.getLong(0))
+                        }
+                    }
                 }
             }
         }

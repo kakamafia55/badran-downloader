@@ -191,7 +191,18 @@ object Repo {
                     )
                 )
             }
-            if (list.isNotEmpty()) _items.value = list
+            if (list.isNotEmpty()) {
+                val repaired = list.map { item ->
+                    if (item.status == DStatus.DONE && item.contentUri.isNullOrBlank()) {
+                        val name = item.savedTo?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                        val uri = if (name != null) MediaSaver.findContentUri(ctx, name) else null
+                        if (uri != null) item.copy(contentUri = uri.toString()) else item
+                    } else {
+                        item
+                    }
+                }
+                _items.value = repaired
+            }
         }
     }
 }

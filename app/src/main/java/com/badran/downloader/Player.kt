@@ -110,7 +110,12 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
     val name = item.path ?: item.savedTo ?: item.title
     val audio = isAudioFile(name)
     val image = isImageFile(name)
-    val source = remember(item.id, item.path, item.contentUri) { playableSource(ctx, item) }
+    val source = remember(item.id, item.path, item.contentUri) {
+        playableSource(ctx, item)
+            ?: item.savedTo?.substringAfterLast('/')
+                ?.takeIf { it.isNotBlank() }
+                ?.let { MediaSaver.findContentUri(ctx, it) }
+    }
     var playError by remember(source) { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().background(Ink)) {
