@@ -1507,27 +1507,37 @@ private fun DownloadsScreen(
                 )
                 androidx.compose.material3.SwipeToDismissBox(
                     state = dismissState,
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem().fillMaxWidth(),
+                    enableDismissFromStartToEnd = false,
                     backgroundContent = {
+                        // Sits behind the row and is only visible for the width actually swiped.
                         Box(
                             Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .padding(bottom = 8.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x33FF5C7A)),
+                                .background(Color(0xFF7A1F35)),
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Text(
                                 Lang.t("Delete", "حذف"),
-                                color = Color(0xFFFF9AAE),
-                                fontSize = 12.sp,
+                                color = Color.White,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(end = 20.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(end = 26.dp)
                             )
                         }
                     }
                 ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Ink)
+                        .padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
                     when {
                         item.status == DStatus.DONE -> {
