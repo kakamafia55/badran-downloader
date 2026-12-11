@@ -1594,6 +1594,7 @@ private fun SettingsScreen(
     lockTimeoutSec: Long,
     onCycleLockTimeout: () -> Unit
 ) {
+    val settingsCtx = LocalContext.current
     Column(
         Modifier
             .fillMaxSize()
@@ -1668,12 +1669,13 @@ private fun SettingsScreen(
                         "com.android.externalstorage.documents",
                         "primary:Download/Badran"
                     )
-                    ctx.startActivity(
+                    settingsCtx.startActivity(
                         Intent(Intent.ACTION_VIEW)
                             .setDataAndType(folder, "vnd.android.document/directory")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }
+                Unit
             }
         )
         SettingRow(
