@@ -47,7 +47,27 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        id: build
+        continue-on-error: true
+        run: |
+          set +e
+          gradle :app:assembleRelease --no-daemon --stacktrace > /tmp/build.log 2>&1
+          echo "exit=$?" >> /tmp/build.log
+          tail -40 /tmp/build.log
+
+      - name: Publish build log
+        if: steps.build.outcome == 'failure'
+        run: |
+          { echo "gradle exit status:"; grep -E "^e: |error:|What went wrong|Execution failed" /tmp/build.log | head -80; echo "---- tail ----"; tail -30 /tmp/build.log; } > build-error.txt
+          git config user.name "badran-bot"
+          git config user.email "bot@badran.local"
+          git add build-error.txt
+          git commit -m "build error log [skip ci]" || true
+          git push || true
+
+      - name: Stop on build failure
+        if: steps.build.outcome == 'failure'
+        run: exit 1
 
       - name: Collect APK
         run: |
