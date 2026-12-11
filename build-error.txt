@@ -1,10 +1,8 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:448:25 Unresolved reference 'errorDetail'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:450:48 Unresolved reference 'showErrorDetail'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:450:67 Unresolved reference 'showErrorDetail'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:452:37 Unresolved reference 'showErrorDetail'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:458:29 Unresolved reference 'showErrorDetail'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:460:33 Unresolved reference 'errorDetail'.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Engine.kt:3:24 Conflicting import: imported name 'Context' is ambiguous.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Engine.kt:4:30 Conflicting import: imported name 'FFmpeg' is ambiguous.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Engine.kt:6:24 Conflicting import: imported name 'Context' is ambiguous.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Engine.kt:7:30 Conflicting import: imported name 'FFmpeg' is ambiguous.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -37,5 +35,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 32s
+BUILD FAILED in 29s
 14 actionable tasks: 14 executed
