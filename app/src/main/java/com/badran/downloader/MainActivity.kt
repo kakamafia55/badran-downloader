@@ -145,6 +145,10 @@ private fun AppRoot(initialUrl: String?) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by Repo.items.collectAsState()
+    val updatePhase by Updater.state.phase.collectAsState()
+    val updateProgress by Updater.state.percent.collectAsState()
+    val updateRead by Updater.state.readBytes.collectAsState()
+    val updateTotal by Updater.state.totalBytes.collectAsState()
 
     var tab by remember { mutableStateOf(0) }
     var url by remember { mutableStateOf("") }
@@ -190,8 +194,7 @@ private fun AppRoot(initialUrl: String?) {
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
-    var updatePhase by remember { mutableStateOf("idle") }
-    var updateProgress by remember { mutableStateOf(0) }
+
     var showQuality by remember { mutableStateOf(false) }
     var showPlatforms by remember { mutableStateOf(false) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
@@ -473,10 +476,18 @@ private fun AppRoot(initialUrl: String?) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Downloading " + updateProgress + "%",
+                            "Downloading " + updateProgress + "% · " +
+                                (updateRead / (1024 * 1024)) + " of " + (updateTotal / (1024 * 1024)) + " MB",
                             fontSize = 11.sp,
                             color = TextMuted,
                             fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "You can close the app - the download keeps going and the notification tells you when it is ready.",
+                            fontSize = 10.sp,
+                            color = TextMuted,
+                            lineHeight = 14.sp
                         )
                     }
                     "ready" -> {
@@ -510,7 +521,15 @@ private fun AppRoot(initialUrl: String?) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { updatePhase = "idle" },
+                            onClick = {
+                                Updater.state.reset()
+                                ctx.startForegroundService(
+                                    Intent(ctx, DownloadService::class.java)
+                                        .setAction(DownloadService.ACTION_UPDATE)
+                                        .putExtra(DownloadService.EXTRA_URL, release.apkUrl)
+                                        .putExtra(DownloadService.EXTRA_VERSION, release.version)
+                                )
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Violet),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -519,19 +538,13 @@ private fun AppRoot(initialUrl: String?) {
                     else -> {
                         Button(
                             onClick = {
-                                updatePhase = "downloading"
-                                updateProgress = 0
-                                scope.launch {
-                                    val ok = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            Updater.download(
-                                                release.apkUrl,
-                                                Updater.targetFile(ctx, release.version)
-                                            ) { p -> updateProgress = p }
-                                        }.isSuccess
-                                    }
-                                    updatePhase = if (ok) "ready" else "error"
-                                }
+                                Updater.state.reset()
+                                ctx.startForegroundService(
+                                    Intent(ctx, DownloadService::class.java)
+                                        .setAction(DownloadService.ACTION_UPDATE)
+                                        .putExtra(DownloadService.EXTRA_URL, release.apkUrl)
+                                        .putExtra(DownloadService.EXTRA_VERSION, release.version)
+                                )
                             },
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Violet),

@@ -12,9 +12,8 @@ android {
         applicationId = "com.badran.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.1.3"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 12
+        versionName = "1.1.4"
     }
 
     signingConfigs {
@@ -35,6 +34,15 @@ android {
             if (rootProject.file("signing/badran.jks").exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 

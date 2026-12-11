@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -20,6 +22,39 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
 
     data class Release(val version: String, val apkUrl: String, val sizeBytes: Long)
+
+    /** Live state of the update download, so the screen and the service agree. */
+    object state {
+        val phase = MutableStateFlow("idle")
+        val percent = MutableStateFlow(0)
+        val readBytes = MutableStateFlow(0L)
+        val totalBytes = MutableStateFlow(0L)
+
+        fun reset() {
+            phase.value = "idle"
+            percent.value = 0
+            readBytes.value = 0L
+            totalBytes.value = 0L
+        }
+    }
+
+    /** Picks the asset that matches this phone's CPU, so the download is half the size. */
+    private fun pickAsset(assets: JSONArray): JSONObject? {
+        val abis = android.os.Build.SUPPORTED_ABIS.joinToString(" ")
+        val wants64 = abis.contains("arm64")
+        var fallback: JSONObject? = null
+        for (i in 0 until assets.length()) {
+            val a = assets.optJSONObject(i) ?: continue
+            val name = a.optString("name").lowercase()
+            if (!name.endsWith(".apk")) continue
+            val is64 = name.contains("arm64")
+            val is32 = name.contains("arm32") || name.contains("armeabi")
+            if (wants64 && is64) return a
+            if (!wants64 && is32) return a
+            if (fallback == null) fallback = a
+        }
+        return fallback
+    }
 
     fun installedVersion(ctx: Context): String = runCatching {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0"
@@ -38,14 +73,8 @@ object Updater {
             val json = JSONObject(body)
             val tag = json.optString("tag_name").removePrefix("v")
             val assets = json.optJSONArray("assets") ?: return null
-            for (i in 0 until assets.length()) {
-                val a = assets.optJSONObject(i) ?: continue
-                val name = a.optString("name")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    return Release(tag, a.optString("browser_download_url"), a.optLong("size"))
-                }
-            }
-            null
+            val apk = pickAsset(assets) ?: return null
+            Release(tag, apk.optString("browser_download_url"), apk.optLong("size"))
         } catch (t: Throwable) {
             null
         } finally {
@@ -72,29 +101,43 @@ object Updater {
         return if (isNewer(release.version, installedVersion(ctx))) release else null
     }
 
-    fun download(apkUrl: String, target: File, onProgress: (Int) -> Unit) {
-        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
-            readTimeout = 30000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "BadranDownloader")
+    fun download(apkUrl: String, target: File, onProgress: (Int, Long, Long) -> Unit) {
+        var existing = if (target.exists()) target.length() else 0L
+
+        fun open(rangeFrom: Long): HttpURLConnection =
+            (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 30000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "BadranDownloader")
+                if (rangeFrom > 0) setRequestProperty("Range", "bytes=" + rangeFrom + "-")
+            }
+
+        var conn = open(existing)
+        if (existing > 0 && conn.responseCode == HttpURLConnection.HTTP_OK) {
+            // The server ignored the range, so start the file over.
+            conn.disconnect()
+            target.delete()
+            existing = 0L
+            conn = open(0L)
         }
-        val total = conn.contentLength.toLong()
-        var read = 0L
+        val resumed = conn.responseCode == HttpURLConnection.HTTP_PARTIAL
+        val total = if (resumed) existing + conn.contentLength else conn.contentLength.toLong()
+        var read = existing
         conn.inputStream.use { input ->
-            target.outputStream().use { output ->
+            java.io.FileOutputStream(target, resumed).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     val n = input.read(buffer)
                     if (n <= 0) break
                     output.write(buffer, 0, n)
                     read += n
-                    if (total > 0) onProgress(((read * 100) / total).toInt())
+                    onProgress(if (total > 0) ((read * 100) / total).toInt() else 0, read, total)
                 }
             }
         }
         conn.disconnect()
-        onProgress(100)
+        onProgress(100, read, total)
     }
 
     fun installApk(ctx: Context, apk: File) {
