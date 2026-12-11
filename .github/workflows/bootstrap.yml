@@ -50,10 +50,12 @@ jobs:
         id: build
         continue-on-error: true
         run: |
-          set +e
-          gradle :app:assembleRelease --no-daemon --stacktrace > /tmp/build.log 2>&1
-          echo "exit=$?" >> /tmp/build.log
+          gradle :app:compileReleaseKotlin --no-daemon --stacktrace > /tmp/build.log 2>&1 || code=$?
+          if [ -z "$code" ]; then
+            gradle :app:assembleRelease --no-daemon --stacktrace >> /tmp/build.log 2>&1 || code=$?
+          fi
           tail -40 /tmp/build.log
+          exit ${code:-0}
 
       - name: Publish build log
         if: steps.build.outcome == 'failure'
