@@ -25,7 +25,6 @@ class BadranApp : Application() {
 
 /** Set from BadranApp.onCreate so helpers can reach a context without leaking an Activity. */
 object BadranAppHolder {
-    @Volatile
     lateinit var ctx: android.content.Context
     val ready: Boolean
         get() = ::ctx.isInitialized
