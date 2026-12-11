@@ -108,7 +108,16 @@ object Engine {
                 Diag.write(BadranAppHolder.ctx, "COOKIES", Cookies.summary(BadranAppHolder.ctx, cookieHost))
             }
         }
-        val target = Links.resolve(url, cookie)
+        Links.log = { line -> runCatching { Diag.write(BadranAppHolder.ctx, "LINK", line) } }
+        val resolution = Links.resolveDetailed(url, cookie)
+        val target = resolution.url
+        if (Links.looksRedirect(target) && resolution.loginWall) {
+            throw EngineError(
+                "Instagram hides this share link behind a sign-in. Open Settings, tap Connect next to " +
+                    "Instagram, sign in once, then paste the link again.",
+                "share link stayed unresolved: login wall at " + target
+            )
+        }
         return try {
             probeOnce(target).copy(url = url)
         } catch (first: Throwable) {
