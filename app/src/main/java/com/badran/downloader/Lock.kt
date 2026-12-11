@@ -17,7 +17,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +75,7 @@ fun promptUnlock(activity: FragmentActivity, onSuccess: () -> Unit, onFail: (Str
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     val ctx = LocalContext.current
-    var message by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     val activity = ctx as? FragmentActivity
 
     Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {

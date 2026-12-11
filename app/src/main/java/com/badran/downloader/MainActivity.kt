@@ -582,7 +582,6 @@ private fun AppRoot(initialUrl: String?) {
                             } else {
                                 Prefs.setAppLock(ctx, !appLockState)
                                 appLockState = !appLockState
-                                locked = appLockState
                                 lockTick++
                             }
                         },
