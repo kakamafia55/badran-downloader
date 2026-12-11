@@ -106,6 +106,9 @@ object Updater {
         runCatching { ctx.startActivity(intent) }
     }
 
-    fun targetFile(ctx: Context, version: String): File =
-        File(ctx.getExternalFilesDir(null), "update-$version.apk")
+    fun targetFile(ctx: Context, version: String): File {
+        val dir = File(ctx.getExternalFilesDir(null), "updates")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "update-$version.apk")
+    }
 }

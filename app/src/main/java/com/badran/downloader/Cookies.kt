@@ -39,7 +39,13 @@ object Cookies {
             lines += listOf(".$host", "TRUE", "/", "FALSE", "0", name, value).joinToString("\t")
         }
         return try {
-            file(ctx, host).writeText(lines.joinToString("\n"))
+            val target = file(ctx, host)
+            target.writeText(lines.joinToString("\n"))
+            // Owner-only: nothing else on the device can read the session file.
+            target.setReadable(false, false)
+            target.setReadable(true, true)
+            target.setWritable(false, false)
+            target.setWritable(true, true)
             true
         } catch (t: Throwable) {
             false
@@ -53,6 +59,11 @@ object Cookies {
 
     fun clear(ctx: Context, host: String) {
         file(ctx, host).delete()
+    }
+
+    /** Removes every saved platform session. */
+    fun clearAll(ctx: Context) {
+        listOf("instagram.com", "facebook.com", "tiktok.com").forEach { clear(ctx, it) }
     }
 
     fun hostFor(platform: String): String? = when (platform) {

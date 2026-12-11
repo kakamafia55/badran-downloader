@@ -404,7 +404,21 @@ private fun AppRoot(initialUrl: String?) {
                             )
                         },
                         saveFolder = saveFolder,
-                        onChooseFolder = { folderLauncher.launch(null) }
+                        onChooseFolder = { folderLauncher.launch(null) },
+                        onSignOut = { platform ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    Cookies.hostFor(platform)?.let { Cookies.clear(ctx, it) }
+                                }
+                                connected = withContext(Dispatchers.IO) {
+                                    listOfNotNull(
+                                        "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
+                                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
+                                        "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -1111,7 +1125,8 @@ private fun SettingsScreen(
     connected: List<String>,
     onConnect: (String) -> Unit,
     saveFolder: String?,
-    onChooseFolder: () -> Unit
+    onChooseFolder: () -> Unit,
+    onSignOut: (String) -> Unit
 ) {
     Column(
         Modifier
@@ -1123,24 +1138,19 @@ private fun SettingsScreen(
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
         Spacer(Modifier.height(16.dp))
 
-        SettingRow(
-            "Instagram",
-            if (connected.contains("Instagram")) "Signed in on this device" else "Sign in to download posts that need a session",
-            if (connected.contains("Instagram")) "Connected" else "Connect",
-            { onConnect("Instagram") }
-        )
-        SettingRow(
-            "Facebook",
-            if (connected.contains("Facebook")) "Signed in on this device" else "Sign in for public videos that need a session",
-            if (connected.contains("Facebook")) "Connected" else "Connect",
-            { onConnect("Facebook") }
-        )
-        SettingRow(
-            "TikTok",
-            if (connected.contains("TikTok")) "Signed in on this device" else "Sign in if TikTok asks for a session",
-            if (connected.contains("TikTok")) "Connected" else "Connect",
-            { onConnect("TikTok") }
-        )
+        listOf(
+            "Instagram" to "Sign in to download posts that need a session",
+            "Facebook" to "Sign in for public videos that need a session",
+            "TikTok" to "Sign in if TikTok asks for a session"
+        ).forEach { (platform, hint) ->
+            val signedIn = connected.contains(platform)
+            SettingRow(
+                platform,
+                if (signedIn) "Signed in on this device · session stored privately" else hint,
+                if (signedIn) "Sign out" else "Connect",
+                if (signedIn) ({ onSignOut(platform) }) else ({ onConnect(platform) })
+            )
+        }
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow(
