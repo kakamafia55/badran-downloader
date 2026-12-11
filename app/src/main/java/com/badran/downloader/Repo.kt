@@ -27,6 +27,7 @@ data class DownloadItem(
     val sizeBytes: Long = 0L,
     val error: String? = null,
     val savedTo: String? = null,
+    val contentUri: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -72,7 +73,15 @@ object Repo {
     }
 
     private fun update(id: String, block: (DownloadItem) -> DownloadItem) {
-        _items.value = _items.value.map { if (it.id == id) block(it) else it }
+        var terminal = false
+        _items.value = _items.value.map {
+            if (it.id != id) it else {
+                val next = block(it)
+                if (next.status == DStatus.DONE || next.status == DStatus.FAILED) terminal = true
+                next
+            }
+        }
+        if (terminal) save()
         val active = _items.value.count { it.status == DStatus.QUEUED || it.status == DStatus.RUNNING }
         DownloadService.notifyProgress(_items.value, active)
     }
@@ -89,13 +98,14 @@ object Repo {
                 processId = id,
                 onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
             )
-            val publicPath = MediaSaver.publish(ctx, file)
+            val published = MediaSaver.publish(ctx, file)
             update(id) {
                 it.copy(
                     status = DStatus.DONE,
                     progress = 100f,
                     path = file.absolutePath,
-                    savedTo = publicPath,
+                    savedTo = published.displayPath,
+                    contentUri = published.contentUri,
                     sizeBytes = file.length()
                 )
             }
@@ -109,6 +119,7 @@ object Repo {
 
     fun remove(id: String) {
         _items.value = _items.value.filterNot { it.id == id }
+        save()
     }
 
     fun clearCache(ctx: Context): Long {
@@ -119,4 +130,68 @@ object Repo {
 
     fun cacheSize(ctx: Context): Long =
         ctx.cacheDir?.listFiles()?.sumOf { f -> if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length() } ?: 0L
+
+    private fun save() {
+        runCatching {
+            val ctx = BadranAppHolder.ctx
+            val arr = org.json.JSONArray()
+            _items.value.forEach { item ->
+                if (item.status == DStatus.QUEUED || item.status == DStatus.RUNNING) return@forEach
+                arr.put(org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("url", item.url)
+                    put("title", item.title)
+                    put("thumb", item.thumb ?: "")
+                    put("platform", item.platform)
+                    put("quality", item.quality)
+                    put("audioOnly", item.audioOnly)
+                    put("formatId", item.formatId ?: "")
+                    put("status", item.status.name)
+                    put("progress", item.progress.toDouble())
+                    put("path", item.path ?: "")
+                    put("sizeBytes", item.sizeBytes)
+                    put("error", item.error ?: "")
+                    put("savedTo", item.savedTo ?: "")
+                    put("contentUri", item.contentUri ?: "")
+                    put("createdAt", item.createdAt)
+                })
+            }
+            java.io.File(ctx.filesDir, "downloads.json").writeText(arr.toString())
+        }
+    }
+
+    /** Restores finished downloads after the app is reopened. */
+    fun load(ctx: Context) {
+        runCatching {
+            val f = java.io.File(ctx.filesDir, "downloads.json")
+            if (!f.exists()) return
+            val arr = org.json.JSONArray(f.readText())
+            val list = ArrayList<DownloadItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                list.add(
+                    DownloadItem(
+                        id = o.optString("id"),
+                        url = o.optString("url"),
+                        title = o.optString("title"),
+                        thumb = o.optString("thumb").ifBlank { null },
+                        platform = o.optString("platform"),
+                        quality = o.optString("quality"),
+                        audioOnly = o.optBoolean("audioOnly"),
+                        formatId = o.optString("formatId").ifBlank { null },
+                        status = runCatching { DStatus.valueOf(o.optString("status")) }
+                            .getOrDefault(DStatus.DONE),
+                        progress = o.optDouble("progress", 100.0).toFloat(),
+                        path = o.optString("path").ifBlank { null },
+                        sizeBytes = o.optLong("sizeBytes"),
+                        error = o.optString("error").ifBlank { null },
+                        savedTo = o.optString("savedTo").ifBlank { null },
+                        contentUri = o.optString("contentUri").ifBlank { null },
+                        createdAt = o.optLong("createdAt")
+                    )
+                )
+            }
+            if (list.isNotEmpty()) _items.value = list
+        }
+    }
 }

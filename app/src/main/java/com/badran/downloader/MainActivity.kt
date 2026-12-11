@@ -8,7 +8,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -210,84 +212,103 @@ private fun AppRoot(initialUrl: String?) {
             val current = info
             val platformLogin = loginPlatform
             val nowPlaying = playing
-            when {
-                nowPlaying != null -> PlayerScreen(item = nowPlaying, onBack = { playing = null })
-                platformLogin != null -> LoginScreen(
-                    platform = platformLogin,
-                    onDone = { ok ->
-                        if (ok) {
-                            connected = listOfNotNull(
-                                "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
-                                "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
-                            )
-                        }
-                        loginPlatform = null
-                    },
-                    onBack = { loginPlatform = null }
-                )
-                current != null -> ResultScreen(
-                    info = current,
-                    selected = selected,
-                    audioOnly = audioOnly,
-                    onPickFormat = { selected = it; audioOnly = false },
-                    onPickAudio = { audioOnly = true },
-                    onDownload = {
-                        Repo.enqueue(
-                            ctx = ctx,
-                            info = current,
-                            format = if (audioOnly) current.audioFormats.firstOrNull() else selected,
-                            audioOnly = audioOnly,
-                            quality = if (audioOnly) "Audio" else (selected?.label ?: "Auto")
+            val route = when {
+                nowPlaying != null -> "player"
+                platformLogin != null -> "login"
+                current != null -> "result"
+                tab == 0 -> "home"
+                tab == 1 -> "downloads"
+                showPlatforms -> "platforms"
+                else -> "settings"
+            }
+            Crossfade(targetState = route, animationSpec = tween(220), label = "screen") { r ->
+                when (r) {
+                    "player" -> nowPlaying?.let { now ->
+                        PlayerScreen(item = now, onBack = { playing = null })
+                    }
+
+                    "login" -> platformLogin?.let { p ->
+                        LoginScreen(
+                            platform = p,
+                            onDone = { ok ->
+                                if (ok) {
+                                    connected = listOfNotNull(
+                                        "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
+                                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") }
+                                    )
+                                }
+                                loginPlatform = null
+                            },
+                            onBack = { loginPlatform = null }
                         )
-                        tab = 1
-                        info = null
-                    },
-                    onOpenOriginal = {
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current.url))) }
-                    },
-                    onBack = { info = null },
-                    onOpenQuality = { showQuality = true }
-                )
+                    }
 
-                tab == 0 -> HomeScreen(
-                    url = url,
-                    onUrlChange = { url = it },
-                    loading = loading,
-                    error = error,
-                    onProbe = { probe(url) },
-                    onPaste = {
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                        if (text.isNotBlank()) {
-                            url = firstUrl(text)
-                            probe(text)
-                        }
-                    },
-                    items = items,
-                    updateStatus = updateStatus,
-                    errorDetail = errorDetail,
-                    showErrorDetail = showErrorDetail,
-                    onToggleDetails = { showErrorDetail = !showErrorDetail }
-                )
+                    "result" -> current?.let { c ->
+                        ResultScreen(
+                            info = c,
+                            selected = selected,
+                            audioOnly = audioOnly,
+                            onPickFormat = { selected = it; audioOnly = false },
+                            onPickAudio = { audioOnly = true },
+                            onDownload = {
+                                Repo.enqueue(
+                                    ctx = ctx,
+                                    info = c,
+                                    format = if (audioOnly) c.audioFormats.firstOrNull() else selected,
+                                    audioOnly = audioOnly,
+                                    quality = if (audioOnly) "Audio" else (selected?.label ?: "Auto")
+                                )
+                                tab = 1
+                                info = null
+                            },
+                            onOpenOriginal = {
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.url))) }
+                            },
+                            onBack = { info = null },
+                            onOpenQuality = { showQuality = true }
+                        )
+                    }
 
-                tab == 1 -> DownloadsScreen(items, onPlay = { playing = it })
+                    "home" -> HomeScreen(
+                        url = url,
+                        onUrlChange = { url = it },
+                        loading = loading,
+                        error = error,
+                        onProbe = { probe(url) },
+                        onPaste = {
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            if (text.isNotBlank()) {
+                                url = firstUrl(text)
+                                probe(text)
+                            }
+                        },
+                        items = items,
+                        updateStatus = updateStatus,
+                        errorDetail = errorDetail,
+                        showErrorDetail = showErrorDetail,
+                        onToggleDetails = { showErrorDetail = !showErrorDetail }
+                    )
 
-                showPlatforms -> PlatformScreen(onBack = { showPlatforms = false })
+                    "downloads" -> DownloadsScreen(items, onPlay = { playing = it })
 
-                else -> SettingsScreen(
-                    engineVersion = engineVersion,
-                    cacheBytes = cacheBytes,
-                    onClearCache = { cacheBytes = 0L; Repo.clearCache(ctx) },
-                    onUpdateEngine = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { Engine.updateEngine() } }
-                            engineVersion = Engine.engineVersion()
-                        }
-                    },
-                    onOpenPlatforms = { showPlatforms = true },
-                    connected = connected,
-                    onConnect = { loginPlatform = it }
-                )
+                    "platforms" -> PlatformScreen(onBack = { showPlatforms = false })
+
+                    else -> SettingsScreen(
+                        engineVersion = engineVersion,
+                        cacheBytes = cacheBytes,
+                        onClearCache = { cacheBytes = 0L; Repo.clearCache(ctx) },
+                        onUpdateEngine = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { runCatching { Engine.updateEngine() } }
+                                engineVersion = Engine.engineVersion()
+                            }
+                        },
+                        onOpenPlatforms = { showPlatforms = true },
+                        connected = connected,
+                        onConnect = { loginPlatform = it }
+                    )
+                }
             }
 
             val currentInfo = info
@@ -669,9 +690,10 @@ private fun DownloadRow(item: DownloadItem) {
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(3.dp))
+            val animatedProgress by animateFloatAsState(targetValue = item.progress / 100f, label = "progress")
             Text(
                 when (item.status) {
-                    DStatus.RUNNING -> item.progress.toInt().toString() + "%" +
+                    DStatus.RUNNING -> (animatedProgress * 100).toInt().toString() + "%" +
                         (if (item.etaSec > 0) " · " + item.etaSec + "s left" else "") +
                         " · " + item.quality
                     DStatus.DONE -> item.platform + " · " + item.quality + " · " + formatSize(item.sizeBytes)
@@ -684,7 +706,6 @@ private fun DownloadRow(item: DownloadItem) {
             )
             if (item.status == DStatus.RUNNING) {
                 Spacer(Modifier.height(6.dp))
-                val animatedProgress by animateFloatAsState(targetValue = item.progress / 100f, label = "progress")
                 LinearProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier

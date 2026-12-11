@@ -7,11 +7,13 @@ import com.yausername.youtubedl_android.YoutubeDL
 class BadranApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        BadranAppHolder.ctx = applicationContext
         try {
             YoutubeDL.getInstance().init(this)
         } catch (t: Throwable) {
             Log.e(TAG, "yt-dlp engine init failed", t)
         }
+        runCatching { Repo.load(this) }
     }
 
     companion object {

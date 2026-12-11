@@ -1,10 +1,12 @@
 package com.badran.downloader
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
 
@@ -14,6 +16,9 @@ import java.io.File
  * because the row is created in the matching Video/Images/Audio collection.
  */
 object MediaSaver {
+
+    /** Where a finished file ended up: the visible path, plus the MediaStore uri when we have one. */
+    data class Published(val displayPath: String, val contentUri: String? = null)
 
     private const val FOLDER = "Download/Badran"
 
@@ -40,21 +45,44 @@ object MediaSaver {
         else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
     }
 
-    fun publish(ctx: Context, src: File): String {
+    fun publish(ctx: Context, src: File): Published {
         val name = src.name
         val mime = mimeOf(name)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 publishModern(ctx, src, name, mime)
             } else {
-                publishLegacy(ctx, src, name)
+                Published(publishLegacy(ctx, src, name))
             }
         } catch (t: Throwable) {
-            src.absolutePath
+            Published(src.absolutePath, null)
         }
     }
 
-    private fun publishModern(ctx: Context, src: File, name: String, mime: String): String {
+    /** Finds the row we inserted earlier for this file name, so old downloads stay playable. */
+    fun findContentUri(ctx: Context, name: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val projection = arrayOf(MediaStore.MediaColumns._ID)
+        val selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " +
+            MediaStore.MediaColumns.RELATIVE_PATH + "=?"
+        val args = arrayOf(name, FOLDER)
+        val collections = listOf(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        )
+        for (collection in collections) {
+            runCatching {
+                ctx.contentResolver.query(collection, projection, selection, args, null)?.use { c ->
+                    if (c.moveToFirst()) return ContentUris.withAppendedId(collection, c.getLong(0))
+                }
+            }
+        }
+        return null
+    }
+
+    private fun publishModern(ctx: Context, src: File, name: String, mime: String): Published {
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -62,7 +90,8 @@ object MediaSaver {
             put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collectionFor(mime), values) ?: return src.absolutePath
+        val uri = resolver.insert(collectionFor(mime), values)
+            ?: return Published(src.absolutePath, null)
         resolver.openOutputStream(uri)?.use { out ->
             src.inputStream().use { input -> input.copyTo(out) }
         }
@@ -70,7 +99,7 @@ object MediaSaver {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }
         resolver.update(uri, done, null, null)
-        return FOLDER + "/" + name
+        return Published(FOLDER + "/" + name, uri.toString())
     }
 
     private fun publishLegacy(ctx: Context, src: File, name: String): String {

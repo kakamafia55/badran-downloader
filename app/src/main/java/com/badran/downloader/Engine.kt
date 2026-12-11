@@ -34,12 +34,19 @@ object Engine {
         return when {
             lower.contains("cookies") || lower.contains("login required") ||
                 lower.contains("rate-limit") || lower.contains("rate limit") ||
-                lower.contains("requested content is not available") ->
+                lower.contains("requested content is not available") ||
+                lower.contains("empty media response") || lower.contains("unauthorized") ||
+                lower.contains("http error 401") || lower.contains("http error 403") ||
+                lower.contains("forbidden") || lower.contains("login") ||
+                lower.contains("not available in your country") ->
                 if (platform == "Instagram" || platform == "Facebook")
                     "This post needs you signed in. Tap Connect $platform, sign in on the platform's own page, then try again."
                 else
                     "This post needs a signed-in session. Connect the platform, then try again."
 
+            lower.contains("age-restricted") || lower.contains("age restricted") ||
+                lower.contains("confirm your age") ->
+                "This post is age-restricted, so it needs a signed-in account."
             lower.contains("private") -> "This account is private, so it can't be downloaded."
             lower.contains("unsupported url") -> "This link isn't supported yet."
             lower.contains("video unavailable") || lower.contains("has been removed") ->
