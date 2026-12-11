@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +71,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -268,7 +271,14 @@ private fun AppRoot(initialUrl: String?) {
             Crossfade(targetState = route, animationSpec = tween(220), label = "screen") { r ->
                 when (r) {
                     "player" -> nowPlaying?.let { now ->
-                        PlayerScreen(item = now, onBack = { playing = null })
+                        PlayerScreen(
+                            item = now,
+                            onBack = { playing = null },
+                            onDelete = {
+                                Repo.remove(now.id)
+                                playing = null
+                            }
+                        )
                     }
 
                     "login" -> platformLogin?.let { p ->
@@ -348,7 +358,10 @@ private fun AppRoot(initialUrl: String?) {
 
                     "downloads" -> DownloadsScreen(items, onPlay = { playing = it })
 
-                    "platforms" -> PlatformScreen(onBack = { showPlatforms = false })
+                    "platforms" -> PlatformScreen(
+                        onBack = { showPlatforms = false },
+                        engineVersion = engineVersion
+                    )
 
                     else -> SettingsScreen(
                         engineVersion = engineVersion,
@@ -517,15 +530,22 @@ private fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
 
 @Composable
 private fun NavItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+    val tint by animateColorAsState(if (active) Violet else TextMuted, label = "navTint")
+    val pill by animateColorAsState(
+        if (active) Violet.copy(alpha = 0.13f) else Color.Transparent,
+        label = "navPill"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(pill)
             .clickable { onClick() }
-            .padding(horizontal = 18.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = if (active) Violet else TextMuted, modifier = Modifier.size(22.dp))
-        Text(label, color = if (active) Violet else TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = tint, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
     }
 }
 
@@ -853,16 +873,64 @@ private fun ResultScreen(
             Text(Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
-        AsyncImage(
-            model = info.thumbnail,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .height(240.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .height(248.dp)
+                .clip(RoundedCornerShape(24.dp))
                 .background(Surface1)
-        )
+        ) {
+            AsyncImage(
+                model = info.thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color(0xCC06070D)
+                        )
+                    )
+            )
+            if (info.durationSec > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        (info.durationSec / 60).toString() + ":" +
+                            (info.durationSec % 60).toString().padStart(2, '0'),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    Repo.platformOf(info.url).uppercase(),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Text(info.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain, lineHeight = 22.sp)
         Spacer(Modifier.height(4.dp))
@@ -901,17 +969,19 @@ private fun ResultScreen(
             Text("Expected file: $sizeText", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
         }
-        Button(
-            onClick = onDownload,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Violet),
-            modifier = Modifier
+        Row(
+            Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(BrandBrush)
+                .clickable { onDownload() },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("DOWNLOAD", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
+            Text("DOWNLOAD", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White, letterSpacing = 0.6.sp)
         }
         Spacer(Modifier.height(10.dp))
         Button(
@@ -964,7 +1034,7 @@ private fun DownloadsScreen(list: List<DownloadItem>, onPlay: (DownloadItem) -> 
         }
         LazyColumn {
             items(list) { item ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).clickable { onPlay(item) }) { DownloadRow(item) }
                     if (item.status == DStatus.DONE) {
                         Icon(
@@ -1219,22 +1289,26 @@ private fun QualitySheet(
             )
             Spacer(Modifier.height(14.dp))
 
-            info.videoFormats.forEach { f ->
-                FormatRow(
-                    title = f.label,
-                    detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes), f.note)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    active = !audioOnly && selected?.id == f.id
-                ) { onPickFormat(f) }
-            }
-            info.audioFormats.take(2).forEach { f ->
-                FormatRow(
-                    title = "Audio",
-                    detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes)).filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    active = audioOnly
-                ) { onPickAudio() }
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                info.videoFormats.forEachIndexed { index, f ->
+                    FormatRow(
+                        title = f.label,
+                        detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes), f.note)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        active = !audioOnly && selected?.id == f.id,
+                        badge = if (index == 0) "BEST" else null
+                    ) { onPickFormat(f) }
+                }
+                info.audioFormats.take(2).forEach { f ->
+                    FormatRow(
+                        title = "Audio",
+                        detail = listOf(f.ext.uppercase(), formatSize(f.sizeBytes)).filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        active = audioOnly,
+                        badge = null
+                    ) { onPickAudio() }
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -1253,24 +1327,52 @@ private fun QualitySheet(
 }
 
 @Composable
-private fun FormatRow(title: String, detail: String, active: Boolean, onClick: () -> Unit) {
+private fun FormatRow(
+    title: String,
+    detail: String,
+    active: Boolean,
+    badge: String?,
+    onClick: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (active) Violet.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
+            .background(if (active) Violet.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
             .border(
                 1.dp,
-                if (active) Violet else Color.White.copy(alpha = 0.07f),
+                if (active) Violet.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.07f),
                 RoundedCornerShape(16.dp)
             )
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = TextMain, modifier = Modifier.width(70.dp))
-        Text(detail, fontSize = 10.5.sp, color = TextMuted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                if (badge != null) {
+                    Spacer(Modifier.width(7.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Violet.copy(alpha = 0.22f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            badge,
+                            color = Violet,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(detail, fontSize = 10.5.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+        }
         Box(
             Modifier
                 .size(20.dp)
@@ -1285,7 +1387,7 @@ private fun FormatRow(title: String, detail: String, active: Boolean, onClick: (
 }
 
 @Composable
-private fun PlatformScreen(onBack: () -> Unit) {
+private fun PlatformScreen(onBack: () -> Unit, engineVersion: String) {
     val rows = listOf(
         Triple("TikTok", "Video · photo · audio", "WORKS"),
         Triple("Instagram", "Reels · photos · carousels", "WORKS"),
@@ -1304,7 +1406,13 @@ private fun PlatformScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.weight(1f))
-            Text("ENGINE " + Engine.engineVersion(), color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "ENGINE " + engineVersion,
+                color = TextMuted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text("Platform support", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +106,7 @@ private fun clock(ms: Long): String {
 /** Plays a downloaded video or audio file inside the app, and shows images full size. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
+fun PlayerScreen(item: DownloadItem, onBack: () -> Unit, onDelete: () -> Unit = {}) {
     val ctx = LocalContext.current
     val name = item.path ?: item.savedTo ?: item.title
     val audio = isAudioFile(name)
@@ -212,14 +213,37 @@ fun PlayerScreen(item: DownloadItem, onBack: () -> Unit) {
             }
         }
 
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
             val openable = source
-            if (openable != null) {
-                Button(
-                    onClick = { openExternally(ctx, openable, MediaSaver.mimeOf(name)) },
-                    colors = ButtonDefaults.buttonColors(containerColor = Surface1)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (openable != null) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Surface1)
+                            .clickable { openExternally(ctx, openable, MediaSaver.mimeOf(name)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Open with another app",
+                            color = TextMain,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color(0x22FF5C7A))
+                        .clickable { onDelete() }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Open with another app", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Delete", color = Color(0xFFFF9AAE), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
