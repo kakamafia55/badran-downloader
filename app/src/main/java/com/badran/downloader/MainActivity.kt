@@ -7,7 +7,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -152,6 +155,36 @@ private fun AppRoot(initialUrl: String?) {
     var audioOnly by remember { mutableStateOf(false) }
     var engineVersion by remember { mutableStateOf("…") }
     var browserOpen by remember { mutableStateOf(false) }
+    var saveFolder by remember { mutableStateOf<String?>(null) }
+    val loginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                connected = withContext(Dispatchers.IO) {
+                    listOfNotNull(
+                        "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
+                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
+                        "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
+                    )
+                }
+            }
+        }
+    }
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            Repo.setChosenFolder(ctx, uri.toString())
+            saveFolder = uri.toString()
+        }
+    }
     val probeCache = remember { mutableMapOf<String, Pair<Long, MediaInfo>>() }
     var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
@@ -162,7 +195,6 @@ private fun AppRoot(initialUrl: String?) {
     var showPlatforms by remember { mutableStateOf(false) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     var showErrorDetail by remember { mutableStateOf(false) }
-    var loginPlatform by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<DownloadItem?>(null) }
     var connected by remember { mutableStateOf(listOf<String>()) }
 
@@ -227,6 +259,7 @@ private fun AppRoot(initialUrl: String?) {
             )
         }
         connected = prepared
+        saveFolder = withContext(Dispatchers.IO) { Repo.chosenFolder(ctx) }
         engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
         pendingUpdate = withContext(Dispatchers.IO) {
             runCatching { Updater.availableUpdate(ctx) }.getOrNull()
@@ -240,12 +273,11 @@ private fun AppRoot(initialUrl: String?) {
         }
     }
 
-    val canGoBack = playing != null || loginPlatform != null || browserOpen || info != null ||
+    val canGoBack = playing != null || browserOpen || info != null ||
         showPlatforms || showQuality || tab != 0
     BackHandler(enabled = canGoBack) {
         when {
             playing != null -> playing = null
-            loginPlatform != null -> loginPlatform = null
             browserOpen -> browserOpen = false
             info != null -> info = null
             showPlatforms -> showPlatforms = false
@@ -257,11 +289,9 @@ private fun AppRoot(initialUrl: String?) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             val current = info
-            val platformLogin = loginPlatform
             val nowPlaying = playing
             val route = when {
                 nowPlaying != null -> "player"
-                platformLogin != null -> "login"
                 browserOpen -> "browser"
                 current != null -> "result"
                 tab == 0 -> "home"
@@ -279,23 +309,6 @@ private fun AppRoot(initialUrl: String?) {
                                 Repo.remove(now.id)
                                 playing = null
                             }
-                        )
-                    }
-
-                    "login" -> platformLogin?.let { p ->
-                        LoginScreen(
-                            platform = p,
-                            onDone = { ok ->
-                                if (ok) {
-                                    connected = listOfNotNull(
-                                        "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
-                                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
-                                        "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
-                                    )
-                                }
-                                loginPlatform = null
-                            },
-                            onBack = { loginPlatform = null }
                         )
                     }
 
@@ -364,7 +377,12 @@ private fun AppRoot(initialUrl: String?) {
                         onBack = { showPlatforms = false },
                         engineVersion = engineVersion,
                         connected = connected,
-                        onConnect = { loginPlatform = it }
+                        onConnect = { platform ->
+                            loginLauncher.launch(
+                                Intent(ctx, WebLoginActivity::class.java)
+                                    .putExtra(WebLoginActivity.EXTRA_PLATFORM, platform)
+                            )
+                        }
                     )
 
                     else -> SettingsScreen(
@@ -379,7 +397,14 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         onOpenPlatforms = { showPlatforms = true },
                         connected = connected,
-                        onConnect = { loginPlatform = it }
+                        onConnect = { platform ->
+                            loginLauncher.launch(
+                                Intent(ctx, WebLoginActivity::class.java)
+                                    .putExtra(WebLoginActivity.EXTRA_PLATFORM, platform)
+                            )
+                        },
+                        saveFolder = saveFolder,
+                        onChooseFolder = { folderLauncher.launch(null) }
                     )
                 }
             }
@@ -621,14 +646,25 @@ private fun HomeScreen(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Badran", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(
+                    "Badran",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
                 Text(
                     "DOWNLOADER",
-                    fontSize = 9.sp,
+                    fontSize = 8.5.sp,
                     color = TextMuted,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 1.4.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
                 )
             }
         }
@@ -1073,7 +1109,9 @@ private fun SettingsScreen(
     onUpdateEngine: () -> Unit,
     onOpenPlatforms: () -> Unit,
     connected: List<String>,
-    onConnect: (String) -> Unit
+    onConnect: (String) -> Unit,
+    saveFolder: String?,
+    onChooseFolder: () -> Unit
 ) {
     Column(
         Modifier
@@ -1105,7 +1143,12 @@ private fun SettingsScreen(
         )
         SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
-        SettingRow("Save to", "Downloads/Badran", "", {})
+        SettingRow(
+            "Save to",
+            if (saveFolder == null) "Gallery and Downloads/Badran" else "Gallery and your chosen folder",
+            if (saveFolder == null) "Choose" else "Change",
+            onChooseFolder
+        )
         SettingRow("Supported platforms", "TikTok · Instagram · Facebook · X · 1,000+ sites", "See all", onOpenPlatforms)
 
         Spacer(Modifier.height(18.dp))

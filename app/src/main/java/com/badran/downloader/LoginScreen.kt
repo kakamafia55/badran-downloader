@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +44,8 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
     val host = Cookies.hostFor(platform) ?: "instagram.com"
     val startUrl = Cookies.loginUrl(platform)
     var lastUrl by remember { mutableStateOf(startUrl) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Ink)) {
         Row(
@@ -78,11 +81,22 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
             }
         }
         Text(
-            "This is $platform's own page. Your password never touches the app.",
-            color = TextMuted,
+            if (failed) "Couldn't reach $platform. Check your internet, then go back and try again."
+            else if (loading) "Loading $platform's page…"
+            else "This is $platform's own page. Your password never touches the app.",
+            color = if (failed) Color(0xFFFF9AAE) else TextMuted,
             fontSize = 10.5.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
         )
+        if (loading && !failed) {
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = Violet,
+                trackColor = Color.White.copy(alpha = 0.08f)
+            )
+        }
         AndroidView(
             modifier = Modifier.weight(1f),
             factory = { context: Context ->
@@ -93,8 +107,26 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                            loading = true
+                            failed = false
                             if (url != null) lastUrl = url
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            loading = false
+                            if (url != null) lastUrl = url
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: android.webkit.WebResourceRequest?,
+                            error: android.webkit.WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                loading = false
+                                failed = true
+                            }
                         }
                     }
                     loadUrl(startUrl)

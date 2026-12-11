@@ -2,6 +2,8 @@ package com.badran.downloader
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -99,6 +101,7 @@ object Repo {
                 onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
             )
             val published = MediaSaver.publish(ctx, file)
+            copyToChosenFolder(ctx, file)
             update(id) {
                 it.copy(
                     status = DStatus.DONE,
@@ -130,6 +133,35 @@ object Repo {
 
     fun cacheSize(ctx: Context): Long =
         ctx.cacheDir?.listFiles()?.sumOf { f -> if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length() } ?: 0L
+
+    /** Mirrors the finished file into the folder the user picked in Settings, when one is set. */
+    fun copyToChosenFolder(ctx: Context, src: File) {
+        val tree = ctx.getSharedPreferences("badran", 0).getString("save_tree", null) ?: return
+        runCatching {
+            val treeUri = Uri.parse(tree)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            val target = DocumentsContract.createDocument(
+                ctx.contentResolver,
+                parent,
+                MediaSaver.mimeOf(src.name),
+                src.name
+            ) ?: return@runCatching
+            ctx.contentResolver.openOutputStream(target)?.use { out ->
+                src.inputStream().use { input -> input.copyTo(out) }
+            }
+            Diag.write(ctx, "SAVE", "copied to chosen folder: " + src.name)
+        }.onFailure { Diag.write(ctx, "SAVE", "chosen folder copy failed: " + it) }
+    }
+
+    fun chosenFolder(ctx: Context): String? =
+        ctx.getSharedPreferences("badran", 0).getString("save_tree", null)
+
+    fun setChosenFolder(ctx: Context, tree: String?) {
+        ctx.getSharedPreferences("badran", 0).edit().putString("save_tree", tree).apply()
+    }
 
     private fun save() {
         runCatching {

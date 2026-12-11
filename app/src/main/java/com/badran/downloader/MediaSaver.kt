@@ -48,16 +48,28 @@ object MediaSaver {
     fun publish(ctx: Context, src: File): Published {
         val name = src.name
         val mime = mimeOf(name)
-        return try {
+        val result = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 publishModern(ctx, src, name, mime)
             } else {
                 Published(publishLegacy(ctx, src, name))
             }
         } catch (t: Throwable) {
+            Diag.write(ctx, "SAVE", "insert failed for " + name + ": " + t)
             Published(src.absolutePath, null)
         }
+        Diag.write(
+            ctx,
+            "SAVE",
+            name + " mime=" + mime + " -> " + result.displayPath + " uri=" + (result.contentUri ?: "none")
+        )
+        return result
     }
+
+    /** True when the uri really resolves to a readable row. */
+    fun isReadable(ctx: Context, uri: Uri): Boolean = runCatching {
+        ctx.contentResolver.openInputStream(uri)?.use { it.read() } != null
+    }.getOrDefault(false)
 
     /** Finds the row we inserted earlier for this file name, so old downloads stay playable. */
     fun findContentUri(ctx: Context, name: String): Uri? {
@@ -97,15 +109,23 @@ object MediaSaver {
             put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collectionFor(mime), values)
+        val collection = collectionFor(mime)
+        val uri = resolver.insert(collection, values)
             ?: return Published(src.absolutePath, null)
-        resolver.openOutputStream(uri)?.use { out ->
-            src.inputStream().use { input -> input.copyTo(out) }
-        }
+        val copied = runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                src.inputStream().use { input -> input.copyTo(out) }
+            } != null
+        }.getOrDefault(false)
         val done = ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }
         resolver.update(uri, done, null, null)
+        if (!copied || !isReadable(ctx, uri)) {
+            Diag.write(ctx, "SAVE", "row not readable after copy: " + uri)
+            runCatching { resolver.delete(uri, null, null) }
+            return Published(src.absolutePath, null)
+        }
         return Published(FOLDER + "/" + name, uri.toString())
     }
 
