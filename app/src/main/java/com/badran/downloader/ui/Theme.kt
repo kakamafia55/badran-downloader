@@ -1,0 +1,67 @@
+package com.badran.downloader.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.badran.downloader.R
+
+val Violet = Color(0xFF8C6BFF)
+val Blue = Color(0xFF3FA9FF)
+val Ink = Color(0xFF06070D)
+val Surface1 = Color(0xFF11131C)
+val TextMain = Color(0xFFF6F7FB)
+val TextMuted = Color(0xFF9BA1B8)
+val Green = Color(0xFF2BD98A)
+val BrandBrush = Brush.linearGradient(listOf(Violet, Blue))
+
+val Cairo = FontFamily(
+    Font(R.font.cairo, FontWeight.Normal),
+    Font(R.font.cairo, FontWeight.Medium),
+    Font(R.font.cairo, FontWeight.SemiBold),
+    Font(R.font.cairo, FontWeight.Bold),
+    Font(R.font.cairo, FontWeight.ExtraBold)
+)
+
+@Composable
+fun BadranTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Violet,
+            secondary = Blue,
+            background = Ink,
+            surface = Surface1,
+            onPrimary = Color.White,
+            onBackground = TextMain,
+            onSurface = TextMain
+        ),
+        typography = cairoTypography(),
+        content = content
+    )
+}
+
+private fun cairoTypography(): Typography {
+    val base = Typography()
+    return base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = Cairo),
+        displayMedium = base.displayMedium.copy(fontFamily = Cairo),
+        displaySmall = base.displaySmall.copy(fontFamily = Cairo),
+        headlineLarge = base.headlineLarge.copy(fontFamily = Cairo),
+        headlineMedium = base.headlineMedium.copy(fontFamily = Cairo),
+        headlineSmall = base.headlineSmall.copy(fontFamily = Cairo),
+        titleLarge = base.titleLarge.copy(fontFamily = Cairo),
+        titleMedium = base.titleMedium.copy(fontFamily = Cairo),
+        titleSmall = base.titleSmall.copy(fontFamily = Cairo),
+        bodyLarge = base.bodyLarge.copy(fontFamily = Cairo),
+        bodyMedium = base.bodyMedium.copy(fontFamily = Cairo),
+        bodySmall = base.bodySmall.copy(fontFamily = Cairo),
+        labelLarge = base.labelLarge.copy(fontFamily = Cairo),
+        labelMedium = base.labelMedium.copy(fontFamily = Cairo),
+        labelSmall = base.labelSmall.copy(fontFamily = Cairo)
+    )
+}

@@ -1,0 +1,720 @@
+package com.badran.downloader
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.badran.downloader.ui.BadranTheme
+import com.badran.downloader.ui.BrandBrush
+import com.badran.downloader.ui.Green
+import com.badran.downloader.ui.Ink
+import com.badran.downloader.ui.Surface1
+import com.badran.downloader.ui.TextMain
+import com.badran.downloader.ui.TextMuted
+import com.badran.downloader.ui.Violet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+
+    private var sharedUrl by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        BadranAppHolder.ctx = applicationContext
+        DownloadService.ensureChannel(this)
+        readShare(intent)
+        setContent {
+            BadranTheme {
+                Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
+                    AppRoot(sharedUrl)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readShare(intent)
+    }
+
+    private fun readShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            sharedUrl = intent.getStringExtra(Intent.EXTRA_TEXT)
+        }
+    }
+}
+
+private fun firstUrl(text: String): String {
+    val match = Regex("https?://\\S+").find(text)
+    return match?.value ?: text.trim()
+}
+
+private fun formatSize(bytes: Long?): String {
+    if (bytes == null || bytes <= 0) return ""
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024) String.format("%.1f GB", mb / 1024) else String.format("%.1f MB", mb)
+}
+
+@Composable
+private fun AppRoot(initialUrl: String?) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val items by Repo.items.collectAsState()
+
+    var tab by remember { mutableStateOf(0) }
+    var url by remember { mutableStateOf("") }
+    var info by remember { mutableStateOf<MediaInfo?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<MediaFormat?>(null) }
+    var audioOnly by remember { mutableStateOf(false) }
+    var engineVersion by remember { mutableStateOf(Engine.engineVersion()) }
+    var cacheBytes by remember { mutableStateOf(Repo.cacheSize(ctx)) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+
+    fun probe(target: String) {
+        val link = firstUrl(target)
+        if (link.isBlank()) return
+        url = link
+        loading = true
+        error = null
+        info = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { Engine.probe(link) } }
+            loading = false
+            result.onSuccess { found ->
+                if (Repo.isYouTube(link)) {
+                    error = "YouTube doesn't allow other apps to download its videos. Open it in YouTube instead."
+                } else {
+                    info = found
+                    selected = found.videoFormats.firstOrNull()
+                    audioOnly = false
+                }
+            }.onFailure { error = it.message ?: "Couldn't read this link" }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching { Updater.checkAndInstall(ctx) { msg -> updateStatus = msg } }
+        }
+    }
+
+    LaunchedEffect(initialUrl) {
+        if (!initialUrl.isNullOrBlank()) {
+            tab = 0
+            probe(initialUrl)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            val current = info
+            when {
+                current != null -> ResultScreen(
+                    info = current,
+                    selected = selected,
+                    audioOnly = audioOnly,
+                    onPickFormat = { selected = it; audioOnly = false },
+                    onPickAudio = { audioOnly = true },
+                    onDownload = {
+                        Repo.enqueue(
+                            ctx = ctx,
+                            info = current,
+                            format = if (audioOnly) current.audioFormats.firstOrNull() else selected,
+                            audioOnly = audioOnly,
+                            quality = if (audioOnly) "Audio" else (selected?.label ?: "Auto")
+                        )
+                        tab = 1
+                        info = null
+                    },
+                    onOpenOriginal = {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current.url))) }
+                    },
+                    onBack = { info = null }
+                )
+
+                tab == 0 -> HomeScreen(
+                    url = url,
+                    onUrlChange = { url = it },
+                    loading = loading,
+                    error = error,
+                    onProbe = { probe(url) },
+                    onPaste = {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                        if (text.isNotBlank()) {
+                            url = firstUrl(text)
+                            probe(text)
+                        }
+                    },
+                    items = items,
+                    updateStatus = updateStatus
+                )
+
+                tab == 1 -> DownloadsScreen(items)
+
+                else -> SettingsScreen(
+                    engineVersion = engineVersion,
+                    cacheBytes = cacheBytes,
+                    onClearCache = { cacheBytes = 0L; Repo.clearCache(ctx) },
+                    onUpdateEngine = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { runCatching { Engine.updateEngine() } }
+                            engineVersion = Engine.engineVersion()
+                        }
+                    }
+                )
+            }
+        }
+        BottomBar(tab) { tab = it }
+    }
+}
+
+@Composable
+private fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Surface1)
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(24.dp))
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NavItem("Home", Icons.Filled.Home, tab == 0) { onTab(0) }
+        NavItem("Downloads", Icons.Filled.Download, tab == 1) { onTab(1) }
+        NavItem("Settings", Icons.Filled.Settings, tab == 2) { onTab(2) }
+    }
+}
+
+@Composable
+private fun NavItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = if (active) Violet else TextMuted, modifier = Modifier.size(22.dp))
+        Text(label, color = if (active) Violet else TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    url: String,
+    onUrlChange: (String) -> Unit,
+    loading: Boolean,
+    error: String?,
+    onProbe: () -> Unit,
+    onPaste: () -> Unit,
+    items: List<DownloadItem>,
+    updateStatus: String?
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+    ) {
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BrandBrush),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(11.dp))
+            Column {
+                Text("Badran", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Text("Downloader", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Violet.copy(alpha = 0.16f))
+                .border(1.dp, Violet.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .padding(14.dp)
+        ) {
+            Text("PASTE A LINK", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Violet)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = url,
+                onValueChange = onUrlChange,
+                placeholder = { Text("https://www.tiktok.com/@user/video/...", color = TextMuted, fontSize = 12.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Violet,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                    focusedContainerColor = Ink,
+                    unfocusedContainerColor = Ink,
+                    cursorColor = Violet,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onPaste,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.10f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = TextMain, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Paste", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = onProbe,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (loading) "Reading..." else "Fetch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Or tap Share in any app - it opens here",
+                fontSize = 11.sp,
+                color = TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (updateStatus != null) {
+            Spacer(Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Violet.copy(alpha = 0.14f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Update", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(updateStatus, color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+            }
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0x22FF5C7A)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Can't download this link", color = Color(0xFFFF9AAE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(error, color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text("Recent", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+        Spacer(Modifier.height(10.dp))
+
+        val recent = items.take(6)
+        if (recent.isEmpty()) {
+            Text("Nothing downloaded yet.", color = TextMuted, fontSize = 12.sp)
+        }
+        recent.forEach { item -> DownloadRow(item) }
+
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Surface1)
+                .padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Green.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) { Text("OK", color = Green, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+            Spacer(Modifier.width(11.dp))
+            Column {
+                Text("Engine ready", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                Text("yt-dlp $engineVersionLabel", fontSize = 10.5.sp, color = TextMuted)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+private val engineVersionLabel: String = Engine.engineVersion()
+
+@Composable
+private fun DownloadRow(item: DownloadItem) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Surface1)
+            .padding(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = item.thumb,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(50.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+        )
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                item.platform + " · " + item.quality + when (item.status) {
+                    DStatus.DONE -> " · " + formatSize(item.sizeBytes)
+                    DStatus.FAILED -> " · failed"
+                    else -> " · " + item.progress.toInt() + "%"
+                },
+                fontSize = 10.5.sp,
+                color = TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (item.status == DStatus.RUNNING) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { item.progress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = Violet,
+                    trackColor = Color.White.copy(alpha = 0.10f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultScreen(
+    info: MediaInfo,
+    selected: MediaFormat?,
+    audioOnly: Boolean,
+    onPickFormat: (MediaFormat) -> Unit,
+    onPickAudio: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenOriginal: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.weight(1f))
+            Text(Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        AsyncImage(
+            model = info.thumbnail,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(240.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Surface1)
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(info.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain, lineHeight = 22.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            listOfNotNull(
+                info.uploader.takeIf { it.isNotBlank() },
+                (info.durationSec / 60).toString() + ":" + (info.durationSec % 60).toString().padStart(2, '0')
+            ).joinToString(" · "),
+            fontSize = 11.sp,
+            color = TextMuted,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("Quality", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            info.videoFormats.take(3).forEach { f ->
+                Chip(
+                    text = f.label,
+                    active = !audioOnly && selected?.id == f.id,
+                    onClick = { onPickFormat(f) }
+                )
+            }
+            if (info.audioFormats.isNotEmpty()) {
+                Chip(text = "Audio", active = audioOnly, onClick = onPickAudio)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val sizeText = if (audioOnly) formatSize(info.audioFormats.firstOrNull()?.sizeBytes)
+        else formatSize(selected?.sizeBytes)
+        if (sizeText.isNotEmpty()) {
+            Text("Expected file: $sizeText", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+        }
+        Button(
+            onClick = onDownload,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+        ) {
+            Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("DOWNLOAD", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onOpenOriginal,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.06f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+        ) {
+            Text("Open in " + Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(if (active) Violet.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                1.dp,
+                if (active) Violet else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(13.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    ) {
+        Text(text, color = if (active) TextMain else TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DownloadsScreen(list: List<DownloadItem>) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { list.filter { it.status == DStatus.DONE }.forEach { Repo.remove(it.id) } }) {
+                Text("Clear list", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (list.isEmpty()) {
+            Text("No downloads yet.", color = TextMuted, fontSize = 12.sp)
+        }
+        LazyColumn {
+            items(list) { item ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { DownloadRow(item) }
+                    if (item.status == DStatus.DONE && item.path != null) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = "Open",
+                            tint = TextMain,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(
+                                                    Uri.parse("file://" + item.path),
+                                                    if (item.audioOnly) "audio/*" else "video/*"
+                                                )
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                        )
+                                    }
+                                }
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Remove",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clickable { Repo.remove(item.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    engineVersion: String,
+    cacheBytes: Long,
+    onClearCache: () -> Unit,
+    onUpdateEngine: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+    ) {
+        Spacer(Modifier.height(18.dp))
+        Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+        Spacer(Modifier.height(16.dp))
+
+        SettingRow("Download engine", "yt-dlp " + engineVersion, "Check", onUpdateEngine)
+        SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
+        SettingRow("Save to", "Downloads/Badran", "", {})
+        SettingRow("Supported platforms", "TikTok · Instagram · Facebook · X · 1,000+ sites", "", {})
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "YouTube doesn't allow other apps to download its videos, so YouTube links open in YouTube. " +
+                "Public content only - private accounts and logins are never bypassed.",
+            color = TextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 9.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Surface1)
+            .clickable { onClick() }
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TextMain)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, fontSize = 10.5.sp, color = TextMuted)
+        }
+        if (action.isNotEmpty()) {
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Violet.copy(alpha = 0.20f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) { Text(action, color = Violet, fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
