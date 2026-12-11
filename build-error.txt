@@ -1,6 +1,15 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Player.kt:53:39 Conflicting import: imported name 'TextOverflow' is ambiguous.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Player.kt:55:39 Conflicting import: imported name 'TextOverflow' is ambiguous.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:386:25 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:390:57 Unresolved reference 'it'.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1034:1 Conflicting overloads:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1134:17 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1141:17 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1184:1 Conflicting overloads:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1264:17 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1317:1 Conflicting overloads:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1417:17 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1424:17 Overload resolution ambiguity between candidates:
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1467:1 Conflicting overloads:
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -33,5 +42,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 26s
+BUILD FAILED in 31s
 14 actionable tasks: 14 executed
