@@ -86,6 +86,11 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                         host,
                         listOf(lastUrl, startUrl) + Cookies.cookieUrls(platform)
                     )
+                    Diag.write(
+                        ctx,
+                        "COOKIES",
+                        "after sign-in " + Cookies.summary(ctx, host) + " saved=" + saved
+                    )
                     onDone(saved)
                 },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),

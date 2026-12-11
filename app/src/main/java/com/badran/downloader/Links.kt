@@ -51,17 +51,17 @@ object Links {
     }
 
     /** Follows the link to its final address. Returns the input unchanged when it can't. */
-    fun resolve(url: String, timeoutMs: Int = 8000): String {
+    fun resolve(url: String, cookie: String? = null, timeoutMs: Int = 8000): String {
         if (!url.startsWith("http")) return url
         if (!looksRedirect(url)) return url
-        val followed = follow(url, timeoutMs) ?: url
+        val followed = follow(url, cookie, timeoutMs) ?: url
         if (!looksRedirect(followed)) return followed
         // Instagram and TikTok often answer with a page that carries the real post address
         // instead of a redirect header, so read the page and look for it.
-        return scanPage(followed, timeoutMs) ?: followed
+        return scanPage(followed, cookie, timeoutMs) ?: followed
     }
 
-    private fun follow(url: String, timeoutMs: Int): String? = runCatching {
+    private fun follow(url: String, cookie: String?, timeoutMs: Int): String? = runCatching {
         var current = url
         var hops = 0
         while (hops < 6) {
@@ -72,6 +72,7 @@ object Links {
                 readTimeout = timeoutMs
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
             }
             val code = conn.responseCode
             val location = conn.getHeaderField("Location")
@@ -87,7 +88,7 @@ object Links {
     }.getOrNull()
 
     /** Pulls the real post address out of the page we landed on. */
-    private fun scanPage(url: String, timeoutMs: Int): String? = runCatching {
+    private fun scanPage(url: String, cookie: String?, timeoutMs: Int): String? = runCatching {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
@@ -96,6 +97,7 @@ object Links {
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Accept", "text/html,application/xhtml+xml")
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
         }
         val body = conn.inputStream.use { input ->
             val buffer = ByteArray(192 * 1024)

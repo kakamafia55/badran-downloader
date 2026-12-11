@@ -101,7 +101,14 @@ object Engine {
     /** Reads what the link actually offers. Throws EngineError with a human message. */
     fun probe(url: String): MediaInfo {
         runCatching { ensureReady(BadranAppHolder.ctx) }
-        val target = Links.resolve(url)
+        val cookieHost = Cookies.hostFor(Repo.platformOf(url))
+        val cookie = cookieHost?.let { Cookies.cookieHeader(BadranAppHolder.ctx, it) }
+        runCatching {
+            if (cookieHost != null) {
+                Diag.write(BadranAppHolder.ctx, "COOKIES", Cookies.summary(BadranAppHolder.ctx, cookieHost))
+            }
+        }
+        val target = Links.resolve(url, cookie)
         return try {
             probeOnce(target).copy(url = url)
         } catch (first: Throwable) {
@@ -193,7 +200,11 @@ object Engine {
         if (!outDir.exists()) outDir.mkdirs()
         val before = outDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
 
-        val target = Links.resolve(url)
+        val downloadCookieHost = Cookies.hostFor(Repo.platformOf(url))
+        val target = Links.resolve(
+            url,
+            downloadCookieHost?.let { Cookies.cookieHeader(BadranAppHolder.ctx, it) }
+        )
         runCatching {
             if (target != url) Diag.write(BadranAppHolder.ctx, "LINK", "resolved " + url + " -> " + target)
         }

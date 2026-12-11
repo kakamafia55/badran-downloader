@@ -57,6 +57,32 @@ object Cookies {
 
     fun has(ctx: Context, host: String): Boolean = path(ctx, host) != null
 
+    /** The saved session as a Cookie header, so plain HTTP calls see the same content yt-dlp does. */
+    fun cookieHeader(ctx: Context, host: String): String? = runCatching {
+        val f = file(ctx, host)
+        if (!f.exists()) return@runCatching null
+        val pairs = f.readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                val parts = line.split("\t")
+                if (parts.size >= 7) parts[5] + "=" + parts[6] else null
+            }
+        if (pairs.isEmpty()) null else pairs.joinToString("; ")
+    }.getOrNull()
+
+    /** One diagnostics line: whether a session exists, how big, and whether it looks signed in. */
+    fun summary(ctx: Context, host: String): String {
+        val f = file(ctx, host)
+        if (!f.exists() || f.length() == 0L) return host + ": none"
+        val names = runCatching {
+            f.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+                .mapNotNull { it.split("\t").getOrNull(5) }
+        }.getOrDefault(emptyList())
+        val signedIn = names.any { it == "sessionid" || it == "c_user" || it == "sessionid_ss" }
+        val ageHours = ((System.currentTimeMillis() - f.lastModified()) / 3_600_000L)
+        return host + ": " + names.size + " cookies, signed-in=" + signedIn + ", age=" + ageHours + "h"
+    }
+
     fun clear(ctx: Context, host: String) {
         file(ctx, host).delete()
     }
