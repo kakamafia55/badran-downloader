@@ -199,7 +199,7 @@ object StoryPrep {
             val code = p.exitValue()
             Diag.write(
                 ctx, "STORY",
-                "ffmpeg exit=" + code + " " + log.takeLast(400).replace("\n", " | ")
+                "ffmpeg exit=" + code + " " + log.takeLast(400).toString().replace("\n", " | ")
             )
             code == 0
         }.getOrDefault(false)
