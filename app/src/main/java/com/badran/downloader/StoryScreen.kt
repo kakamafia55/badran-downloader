@@ -359,7 +359,11 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
  * the user, and the page is closed as soon as the items arrive.
  */
 @Composable
-fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
+fun HiddenCollector(
+    url: String,
+    onUpdate: (List<Captured>) -> Unit,
+    storyMode: Boolean = false
+) {
     val captured = remember(url) { mutableStateListOf<Captured>() }
     val web = remember(url) { mutableStateOf<WebView?>(null) }
 
@@ -375,11 +379,65 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
 
     LaunchedEffect(url) {
         repeat(28) {
+            val attempt = it
             delay(700)
             // The page answers within a second or two when it answers at all, so the loop
             // leaves the moment something lands instead of waiting the whole window out.
             if (captured.isNotEmpty()) return@LaunchedEffect
             val view = web.value ?: return@repeat
+            // Instagram sends /stories/<name>/ to the profile page: the viewer only opens
+            // from the ring, so the first few passes press it and then look again.
+            if (storyMode && attempt < 6) {
+                runCatching {
+                    view.evaluateJavascript(OPEN_STORY_JS) { raw ->
+                        runCatching {
+                            Diag.write(BadranAppHolder.ctx, "COLLECT", "ring " + (raw ?: "?"))
+                        }
+                    }
+                }
+            }
+            if (storyMode && attempt == 3) {
+                runCatching {
+                    view.evaluateJavascript(REELS_JS) { raw ->
+                        runCatching {
+                            Diag.write(BadranAppHolder.ctx, "COLLECT", "reels " + (raw ?: "?"))
+                        }
+                    }
+                }
+            }
+            if (storyMode && (attempt == 6 || attempt == 9 || attempt == 12)) {
+                runCatching {
+                    view.evaluateJavascript(REELS_READ_JS) { raw ->
+                        runCatching {
+                            val text = JSONTokener(raw ?: "").nextValue() as? String
+                                ?: return@runCatching
+                            Diag.write(
+                                BadranAppHolder.ctx,
+                                "COLLECT",
+                                "reels answer " + text.take(90)
+                            )
+                            val obj = JSONTokener(text).nextValue() as? org.json.JSONObject
+                                ?: return@runCatching
+                            val arr = obj.optJSONArray("items") ?: return@runCatching
+                            for (i in 0 until arr.length()) {
+                                val o = arr.optJSONObject(i) ?: continue
+                                val u = o.optString("u")
+                                if (u.isBlank()) continue
+                                add(u, o.optString("t") == "video", o.optInt("w"), o.optInt("h"))
+                            }
+                        }
+                    }
+                }
+            }
+            if (attempt == 5) {
+                runCatching {
+                    view.evaluateJavascript(PAGE_JS) { raw ->
+                        runCatching {
+                            Diag.write(BadranAppHolder.ctx, "COLLECT", "page " + (raw ?: "?"))
+                        }
+                    }
+                }
+            }
             runCatching {
                 view.evaluateJavascript(CAPTURE_JS) { raw ->
                     runCatching {
@@ -419,6 +477,9 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
                         view: WebView?,
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
+                        // A profile page fetches every grid thumbnail it draws. In story mode the
+                        // page is only a way in, so nothing it downloads on its own is an item.
+                        if (storyMode) return super.shouldInterceptRequest(view, request)
                         runCatching {
                             val u = request?.url?.toString() ?: return@runCatching
                             if (isVideo(u)) add(u, true, 0, 0)
@@ -434,13 +495,6 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
                                 "COLLECT",
                                 "loaded url=" + (u ?: "?") + " title=" + (view?.title ?: "?")
                             )
-                        }
-                        runCatching {
-                            view?.evaluateJavascript(PAGE_JS) { raw ->
-                                runCatching {
-                                    Diag.write(context, "COLLECT", "page " + (raw ?: "?"))
-                                }
-                            }
                         }
                     }
                 }
@@ -478,16 +532,17 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
  * raw HTML carries nothing; the drawn page always carries the image or the video element.
  */
 private const val CAPTURE_JS = "(function(){var out=[];try{" +
-    "var root=null;" +
-    "var sels=['article','div[role=\\\"dialog\\\"]','main'];" +
-    "for(var i=0;i<sels.length;i++){var n=document.querySelector(sels[i]);" +
-    "if(n&&n.querySelectorAll('img').length>0){root=n;break;}}" +
-    "if(!root)root=document.body;" +
-    "function bad(u,w,h,alt){if(!u)return true;if(u.indexOf('data:')===0)return true;" +
-    "if(w&&w<400)return true;if(h&&h<400)return true;" +
+    "var dlg=document.querySelector('div[role=\\\"dialog\\\"]');" +
+    "var root=dlg?dlg:document.body;" +
+    "function bad(u,w,h,alt,strict){if(!u)return true;if(u.indexOf('data:')===0)return true;" +
     "var s=(u+' '+(alt||'')).toLowerCase();" +
-    "if(/avatar|profile|s150x150|s320x320|s640x640|emoji|rsrc\\.php|static\\.cdninstagram/.test(s))return true;" +
+    "if(/avatar|profile_pic|s150x150|s320x320|s240x240|s640x640|emoji|rsrc\\.php|static\\.cdninstagram|favicon/.test(s))return true;" +
+    "if(strict&&(w<600||h<600))return true;" +
     "return false;}" +
+    "function inGrid(el){var p=el;for(var i=0;i<9&&p;i++){" +
+    "if(p.tagName==='A'){var hr=p.getAttribute('href')||'';" +
+    "if(hr.indexOf('/reel/')>=0||hr.indexOf('/p/')>=0||hr.indexOf('/tv/')>=0)return true;}" +
+    "p=p.parentElement;}return false;}" +
     "function best(i){var set=i.getAttribute('srcset');" +
     "if(set){var parts=set.split(',');var top=null;var tw=0;" +
     "for(var k=0;k<parts.length;k++){var p=parts[k].trim().split(' ');" +
@@ -496,13 +551,60 @@ private const val CAPTURE_JS = "(function(){var out=[];try{" +
     "return i.currentSrc||i.src;}" +
     "root.querySelectorAll('img').forEach(function(i){" +
     "var s=best(i);var w=i.naturalWidth||i.width||0;var h=i.naturalHeight||i.height||0;" +
-    "if(!bad(s,w,h,i.getAttribute('alt')))out.push({u:s,t:'image',w:w,h:h});});" +
+    "var alt=i.getAttribute('alt');" +
+    "if(dlg){if(!bad(s,w,h,alt,false))out.push({u:s,t:'image',w:w,h:h});}" +
+    "else if(!inGrid(i)&&!bad(s,w,h,alt,true))out.push({u:s,t:'image',w:w,h:h});});" +
     "root.querySelectorAll('video').forEach(function(v){" +
-    "var s=v.currentSrc||v.src;if(!bad(s,v.videoWidth||0,v.videoHeight||0,''))" +
-    "out.push({u:s,t:'video',w:v.videoWidth||0,h:v.videoHeight||0});});" +
+    "var s=v.currentSrc||v.src;var w=v.videoWidth||0;var h=v.videoHeight||0;" +
+    "if(dlg){if(!bad(s,w,h,'',false))out.push({u:s,t:'video',w:w,h:h});}" +
+    "else if(!bad(s,w,h,'',true))out.push({u:s,t:'video',w:w,h:h});});" +
     "root.querySelectorAll('video source').forEach(function(v){" +
-    "if(!bad(v.src,0,0,''))out.push({u:v.src,t:'video',w:0,h:0});});" +
-    "}catch(e){}return JSON.stringify(out);})()"
+    "var s=v.src;if(!dlg&&!bad(s,0,0,'',false))out.push({u:s,t:'video',w:0,h:0});});" +
+    "}catch(e){}return JSON.stringify(out);})()""
+
+/** Presses the account's story ring, which is the only way the viewer opens. */
+private const val OPEN_STORY_JS = "(function(){try{" +
+    "function press(el,label){var t=el;for(var k=0;k<6&&t;k++){" +
+    "var role=t.getAttribute&&t.getAttribute('role');var tag=t.tagName;" +
+    "if(role==='button'||tag==='BUTTON'||tag==='A'||(t.getAttribute&&t.getAttribute('tabindex')==='0')){" +
+    "try{t.scrollIntoView({block:'center'});}catch(e){}" +
+    "try{t.click();}catch(e){}" +
+    "try{['pointerdown','mousedown','pointerup','mouseup'].forEach(function(n){" +
+    "t.dispatchEvent(new MouseEvent(n,{bubbles:true,cancelable:true,view:window}));});}catch(e){}" +
+    "return 'press '+label+'@'+tag;}t=t.parentElement;}" +
+    "try{el.click();}catch(e){}return 'press '+label+'@raw';}" +
+    "var c=[['hdr-canvas','header canvas'],['hdr-img','header img']," +
+    "['story-alt','img[alt*=\\\"story\\\" i]'],['aria','[aria-label*=\\\"story\\\" i]']];" +
+    "for(var i=0;i<c.length;i++){var el=document.querySelector(c[i][1]);" +
+    "if(el){return press(el,c[i][0]);}}" +
+    "return 'none hdr='+document.querySelectorAll('header img').length+' cv='+document.querySelectorAll('canvas').length;" +
+    "}catch(e){return 'err';}})()"
+
+/** Asks Instagram's own endpoint for the account's stories, from inside the signed-in page. */
+private const val REELS_JS = "(function(){try{" +
+    "var html=document.documentElement.innerHTML;var id=null;var m=" +
+    "html.match(/\\\"profile_id\\\":\\\"(\\d+)/)||html.match(/\\\"user_id\\\":\\\"(\\d+)/)||" +
+    "html.match(/\\\"id\\\":\\\"(\\d{6,})/);" +
+    "if(m)id=m[1];" +
+    "if(!id){window.__badranReels=JSON.stringify({e:'noid'});return 'noid';}" +
+    "window.__badranReels='pending';" +
+    "fetch('/api/v1/feed/reels_media/?reel_ids='+id,{credentials:'include'," +
+    "headers:{'X-IG-App-ID':'936619743392459'}})" +
+    ".then(function(r){return r.text();})" +
+    ".then(function(t){try{var j=JSON.parse(t);var out=[];var reels=j.reels||{};" +
+    "for(var k in reels){var items=reels[k].items||[];" +
+    "for(var i=0;i<items.length;i++){var it=items[i];" +
+    "if(it.video_versions&&it.video_versions.length){var v=it.video_versions[0];" +
+    "out.push({u:v.url,t:'video',w:v.width||0,h:v.height||0});}" +
+    "var cc=(it.image_versions2&&it.image_versions2.candidates)||[];" +
+    "if(cc.length){out.push({u:cc[0].url,t:'image',w:cc[0].width||0,h:cc[0].height||0});}}}" +
+    "window.__badranReels=JSON.stringify({n:out.length,st:(j.status||''),items:out});" +
+    "}catch(e){window.__badranReels=JSON.stringify({e:'parse',b:(t||'').slice(0,100)});}})" +
+    ".catch(function(e){window.__badranReels=JSON.stringify({e:'fetch'});});" +
+    "return 'id '+id;}catch(e){return 'err';}})()"
+
+/** Reads back what the endpoint answered. */
+private const val REELS_READ_JS = "(function(){return (window.__badranReels||'none');})()"
 
 /** What the page actually built, so an empty capture can be explained from the log. */
 private const val PAGE_JS = "(function(){try{return JSON.stringify({" +

@@ -2,13 +2,23 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.8"
+    const val VERSION = "1.5.9"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.9" -> listOf(
+            "Instagram sends the stories address to the profile, so the app now presses the story ring itself and then collects what the viewer draws." to
+                "انستجرام بيحوّل رابط الستوري للبروفايل، فالتطبيق بقى يدوس على حلقة الستوري بنفسه وبعدين يجمع اللي بيتعرض.",
+            "Profile thumbnails are no longer counted as stories: only large images and videos from the story viewer are listed, so the reel grid stops showing up as a story." to
+                "صور شبكة البروفايل مبقتش تتحسب ستوري: بس الصور والفيديوهات الكبيرة من عارض الستوري هي اللي بتتسجل، فشبكة الريلز مبقتش تظهر كأنها ستوري.",
+            "If pressing the ring does not open the viewer, the app asks Instagram's own stories endpoint with your session and lists what it returns." to
+                "لو الضغط على الحلقة مفتحش العارض، التطبيق بيسأل endpoint الستوري بتاع انستجرام بجلستك وبيعرض اللي بيرجع.",
+            "The platform picker in the account stories card is now three icons instead of written names, with a violet frame on the chosen one." to
+                "اختيار المنصة في كارت ستوري الحساب بقى تلات أيقونات بدل الأسماء المكتوبة، والمختار عليها إطار بنفسجي."
+        )
         version == "1.5.8" -> listOf(
             "Account stories open as a card right above the button: pick Instagram, Facebook or TikTok first, then type the account name (with or without @) or paste the full link, and the app collects from that platform." to
                 "ستوري الحساب بقى كارت فوق الزرار: اختار انستجرام أو فيسبوك أو تيك توك الأول، وبعدها اكتب اسم الحساب (بـ@ أو من غيرها) أو الصق الرابط كامل، والتطبيق يجمع من المنصة دي.",

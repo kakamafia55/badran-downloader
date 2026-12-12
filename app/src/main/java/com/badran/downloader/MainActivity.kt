@@ -112,6 +112,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1290,6 +1291,7 @@ private fun AppRoot(initialUrl: String?) {
             if (collectorUrl != null) {
                 HiddenCollector(
                     url = collectorUrl,
+                    storyMode = collectorUrl.contains("/stories/"),
                     onUpdate = { list ->
                         if (list.isNotEmpty() && collecting) {
                             collecting = false
@@ -1840,6 +1842,86 @@ private fun BrandRing(modifier: Modifier) {
     }
 }
 
+/** The three platforms as icons, with the chosen one ringed in violet. */
+@Composable
+private fun StoriesPlatformRow(selected: String, onPick: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Instagram", "Facebook", "TikTok").forEach { platform ->
+            PlatformIcon(platform = platform, selected = platform == selected) {
+                onPick(platform)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatformIcon(platform: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color.White.copy(alpha = if (selected) 0.10f else 0.05f))
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) Violet else Color.White.copy(alpha = 0.10f),
+                RoundedCornerShape(15.dp)
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            val w = size.width
+            val h = size.height
+            val line = w * 0.09f
+            when (platform) {
+                "Instagram" -> {
+                    val pink = Color(0xFFE1306C)
+                    drawRoundRect(
+                        color = pink,
+                        topLeft = Offset(w * 0.08f, h * 0.08f),
+                        size = Size(w * 0.84f, h * 0.84f),
+                        cornerRadius = CornerRadius(w * 0.26f),
+                        style = Stroke(width = line)
+                    )
+                    drawCircle(pink, radius = w * 0.21f, style = Stroke(width = line))
+                    drawCircle(pink, radius = w * 0.06f, center = Offset(w * 0.73f, h * 0.27f))
+                }
+                "Facebook" -> {
+                    drawCircle(Color(0xFF1877F2))
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(w * 0.43f, h * 0.17f),
+                        size = Size(w * 0.16f, h * 0.66f),
+                        cornerRadius = CornerRadius(w * 0.04f)
+                    )
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(w * 0.28f, h * 0.40f),
+                        size = Size(w * 0.35f, h * 0.14f),
+                        cornerRadius = CornerRadius(w * 0.03f)
+                    )
+                }
+                else -> {
+                    drawCircle(Color(0xFF010101))
+                    drawLine(
+                        Color.White,
+                        Offset(w * 0.60f, h * 0.18f),
+                        Offset(w * 0.60f, h * 0.66f),
+                        strokeWidth = line
+                    )
+                    drawLine(
+                        Color.White,
+                        Offset(w * 0.60f, h * 0.18f),
+                        Offset(w * 0.80f, h * 0.32f),
+                        strokeWidth = line
+                    )
+                    drawCircle(Color.White, radius = w * 0.15f, center = Offset(w * 0.45f, h * 0.67f))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeScreen(
     url: String,
@@ -2024,32 +2106,15 @@ private fun HomeScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Spacer(Modifier.height(10.dp))
-                            listOf("Instagram", "Facebook", "TikTok").forEach { platform ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 6.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
-                                        .clickable { onPickStoriesPlatform(platform) }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        platform,
-                                        color = TextMain,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                            StoriesPlatformRow(
+                                selected = "",
+                                onPick = onPickStoriesPlatform
+                            )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    storiesPlatform,
-                                    color = Violet,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                StoriesPlatformRow(
+                                    selected = storiesPlatform,
+                                    onPick = onPickStoriesPlatform
                                 )
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = onCloseStories) {
