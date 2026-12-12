@@ -588,6 +588,7 @@ private fun AppRoot(initialUrl: String?) {
     var renameTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var storageOpen by remember { mutableStateOf(false) }
+    var statsOpen by remember { mutableStateOf(false) }
     var statusesOpen by remember { mutableStateOf(false) }
     var audioQualityState by remember { mutableStateOf(Prefs.audioQuality(ctx)) }
     var lockTick by remember { mutableStateOf(0) }
@@ -909,10 +910,11 @@ private fun AppRoot(initialUrl: String?) {
         }
     }
 
-    val canGoBack = playing != null || browserOpen || info != null ||
+    val canGoBack = playing != null || browserOpen || info != null || statsOpen ||
         showPlatforms || showQuality || tab != 0
     BackHandler(enabled = canGoBack) {
         when {
+            statsOpen -> statsOpen = false
             playing != null -> playing = null
             browserOpen -> browserOpen = false
             info != null -> info = null
@@ -930,6 +932,7 @@ private fun AppRoot(initialUrl: String?) {
                 nowPlaying != null -> "player"
                 browserOpen -> "browser"
                 storageOpen -> "storage"
+                statsOpen -> "stats"
                 statusesOpen -> "statuses"
                 current != null -> "result"
                 tab == 0 -> "home"
@@ -953,6 +956,8 @@ private fun AppRoot(initialUrl: String?) {
                             }
                         )
                     }
+
+                    "stats" -> StatsScreen(items = items, onBack = { statsOpen = false })
 
                     "statuses" -> StatusScreen(onBack = { statusesOpen = false })
 
@@ -1057,7 +1062,8 @@ private fun AppRoot(initialUrl: String?) {
                         list = items,
                         onPlay = { playing = it },
                         onRetry = { Repo.retry(ctx, it.id) },
-                        onShare = { shareItem(ctx, it) }
+                        onShare = { shareItem(ctx, it) },
+                        onOpenStats = { statsOpen = true }
                     )
 
                     "platforms" -> PlatformScreen(
@@ -1121,6 +1127,7 @@ private fun AppRoot(initialUrl: String?) {
                             audioQualityState = next
                         },
                         onOpenStorage = { storageOpen = true },
+                        onOpenStats = { statsOpen = true },
                         themeMode = AppTheme.mode.value,
                         onToggleLock = {
                             if (!appLockState && !lockAvailable(ctx)) {
@@ -2480,7 +2487,8 @@ private fun DownloadsScreen(
     list: List<DownloadItem>,
     onPlay: (DownloadItem) -> Unit,
     onRetry: (DownloadItem) -> Unit,
-    onShare: (DownloadItem) -> Unit
+    onShare: (DownloadItem) -> Unit,
+    onOpenStats: () -> Unit
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -2532,6 +2540,14 @@ private fun DownloadsScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
+            TextButton(onClick = onOpenStats) {
+                Text(
+                    Lang.t("Stats", "إحصائيات"),
+                    color = Violet,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             TextButton(onClick = { finished.forEach { Repo.remove(it.id) } }) {
                 Text("Clear list", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
@@ -2914,6 +2930,7 @@ private fun SettingsScreen(
     audioQuality: String,
     onCycleAudioQuality: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenStats: () -> Unit,
     themeMode: String,
     onToggleLock: () -> Unit,
     onOpenStatuses: () -> Unit,
@@ -2973,11 +2990,11 @@ private fun SettingsScreen(
         SettingRow(
             Lang.t("App lock", "قفل التطبيق"),
             if (appLockOn) {
-                Lang.t("Fingerprint or screen lock required", "بصمة أو قفل الشاشة مطلوب")
+                Lang.t("On - asks for your fingerprint when the app opens", "مفعّل - بيطلب البصمة أول ما التطبيق يفتح")
             } else {
-                Lang.t("Off", "مقفول")
+                Lang.t("Off - the app opens with no fingerprint", "متوقف - التطبيق بيفتح من غير بصمة")
             },
-            if (appLockOn) Lang.t("Turn off", "اقفله") else Lang.t("Turn on", "شغّله"),
+            if (appLockOn) Lang.t("Turn off", "وقّفه") else Lang.t("Turn on", "شغّله"),
             onToggleLock
         )
         SettingRow(
@@ -3018,6 +3035,12 @@ private fun SettingsScreen(
             storageLabel.ifBlank { Lang.t("No saved files", "مفيش ملفات") },
             Lang.t("Manage", "إدارة"),
             onOpenStorage
+        )
+        SettingRow(
+            Lang.t("Your numbers", "إحصائياتك"),
+            Lang.t("Video, images, audio - count and size for each", "فيديو وصور وصوت - العدد والحجم لكل نوع"),
+            Lang.t("Open", "افتح"),
+            onOpenStats
         )
         SettingRow("Clear cache", "Thumbnails and temporary files", formatSize(cacheBytes), onClearCache)
         SettingRow(

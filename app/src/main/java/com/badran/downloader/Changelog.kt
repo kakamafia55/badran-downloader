@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.0"
+    const val VERSION = "1.5.1"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.1" -> listOf(
+            "A screen for your numbers: how many videos, photos and audio files you saved, the size of each kind and the total, with a bar for each one." to
+                "شاشة لأرقامك: كام فيديو وصورة وملف صوت حفظتهم، وحجم كل نوع والإجمالي، ومع كل نوع شريط بيوضح نسبته.",
+            "The Stats button is at the top of the Downloads screen, and in Settings under Your numbers." to
+                "زرار الإحصائيات في أعلى شاشة التحميلات، وكمان في الإعدادات تحت إحصائياتك.",
+            "The app lock row now says plainly whether it is on or off and what it does." to
+                "سطر قفل التطبيق بقى بيقول بوضوح هو مفعّل ولا متوقف وبيعمل إيه."
+        )
         version == "1.5.0" -> listOf(
             "An account's stories: type the account name and the app lists its stories, you tick the ones you want and download them with the session you already signed in with." to
                 "ستوري حساب كامل: اكتب اسم الحساب والتطبيق يعرض ستوريه، تعلّم على اللي عايزه وتنزله بالجلسة اللي مسجل بيها دخول.",
