@@ -377,6 +377,8 @@ fun HiddenCollector(
         onUpdate(captured.toList())
     }
 
+    val viewerPage = url.contains("/stories/")
+
     LaunchedEffect(url) {
         repeat(28) {
             val attempt = it
@@ -387,44 +389,11 @@ fun HiddenCollector(
             val view = web.value ?: return@repeat
             // Instagram sends /stories/<name>/ to the profile page: the viewer only opens
             // from the ring, so the first few passes press it and then look again.
-            if (storyMode && attempt < 6) {
+            if (storyMode && !viewerPage && attempt < 6) {
                 runCatching {
                     view.evaluateJavascript(OPEN_STORY_JS) { raw ->
                         runCatching {
                             Diag.write(BadranAppHolder.ctx, "COLLECT", "ring " + (raw ?: "?"))
-                        }
-                    }
-                }
-            }
-            if (storyMode && attempt == 3) {
-                runCatching {
-                    view.evaluateJavascript(REELS_JS) { raw ->
-                        runCatching {
-                            Diag.write(BadranAppHolder.ctx, "COLLECT", "reels " + (raw ?: "?"))
-                        }
-                    }
-                }
-            }
-            if (storyMode && (attempt == 6 || attempt == 9 || attempt == 12)) {
-                runCatching {
-                    view.evaluateJavascript(REELS_READ_JS) { raw ->
-                        runCatching {
-                            val text = JSONTokener(raw ?: "").nextValue() as? String
-                                ?: return@runCatching
-                            Diag.write(
-                                BadranAppHolder.ctx,
-                                "COLLECT",
-                                "reels answer " + text.take(90)
-                            )
-                            val obj = JSONTokener(text).nextValue() as? org.json.JSONObject
-                                ?: return@runCatching
-                            val arr = obj.optJSONArray("items") ?: return@runCatching
-                            for (i in 0 until arr.length()) {
-                                val o = arr.optJSONObject(i) ?: continue
-                                val u = o.optString("u")
-                                if (u.isBlank()) continue
-                                add(u, o.optString("t") == "video", o.optInt("w"), o.optInt("h"))
-                            }
                         }
                     }
                 }
@@ -533,33 +502,36 @@ fun HiddenCollector(
  */
 private const val CAPTURE_JS = "(function(){var out=[];try{" +
     "var dlg=document.querySelector('div[role=\\\"dialog\\\"]');" +
-    "var root=dlg?dlg:document.body;" +
+    "var path=location.pathname||'';" +
+    "var viewer=dlg||(path.indexOf('/stories/')>=0?document.body:null);" +
+    "var root=viewer?viewer:document.body;" +
     "function bad(u,w,h,alt,strict){if(!u)return true;if(u.indexOf('data:')===0)return true;" +
     "var s=(u+' '+(alt||'')).toLowerCase();" +
     "if(/avatar|profile_pic|s150x150|s320x320|s240x240|s640x640|emoji|rsrc\\.php|static\\.cdninstagram|favicon/.test(s))return true;" +
     "if(strict&&(w<600||h<600))return true;" +
+    "if(!strict&&w>0&&w<200)return true;" +
     "return false;}" +
     "function inGrid(el){var p=el;for(var i=0;i<9&&p;i++){" +
     "if(p.tagName==='A'){var hr=p.getAttribute('href')||'';" +
     "if(hr.indexOf('/reel/')>=0||hr.indexOf('/p/')>=0||hr.indexOf('/tv/')>=0)return true;}" +
     "p=p.parentElement;}return false;}" +
-    "function best(i){var set=i.getAttribute('srcset');" +
-    "if(set){var parts=set.split(',');var top=null;var tw=0;" +
+    "function best(i){var set=i.getAttribute('srcset');var top=null;var tw=0;" +
+    "if(set){var parts=set.split(',');" +
     "for(var k=0;k<parts.length;k++){var p=parts[k].trim().split(' ');" +
-    "var w=parseInt((p[1]||'0').replace('w',''))||0;if(w>tw){tw=w;top=p[0];}}" +
-    "if(top)return top;}" +
-    "return i.currentSrc||i.src;}" +
+    "var w=parseInt((p[1]||'0').replace('w',''))||0;if(w>tw){tw=w;top=p[0];}}}" +
+    "var cur=i.currentSrc||i.src;" +
+    "if(top&&(!cur||tw>0))return top;" +
+    "return cur||top;}" +
     "root.querySelectorAll('img').forEach(function(i){" +
     "var s=best(i);var w=i.naturalWidth||i.width||0;var h=i.naturalHeight||i.height||0;" +
     "var alt=i.getAttribute('alt');" +
-    "if(dlg){if(!bad(s,w,h,alt,false))out.push({u:s,t:'image',w:w,h:h});}" +
+    "if(viewer){if(!bad(s,w,h,alt,false))out.push({u:s,t:'image',w:w,h:h});}" +
     "else if(!inGrid(i)&&!bad(s,w,h,alt,true))out.push({u:s,t:'image',w:w,h:h});});" +
     "root.querySelectorAll('video').forEach(function(v){" +
     "var s=v.currentSrc||v.src;var w=v.videoWidth||0;var h=v.videoHeight||0;" +
-    "if(dlg){if(!bad(s,w,h,'',false))out.push({u:s,t:'video',w:w,h:h});}" +
-    "else if(!bad(s,w,h,'',true))out.push({u:s,t:'video',w:w,h:h});});" +
+    "if(!bad(s,w,h,'',!viewer))out.push({u:s,t:'video',w:w,h:h});});" +
     "root.querySelectorAll('video source').forEach(function(v){" +
-    "var s=v.src;if(!dlg&&!bad(s,0,0,'',false))out.push({u:s,t:'video',w:0,h:0});});" +
+    "var s=v.src;if(s&&!bad(s,0,0,'',false))out.push({u:s,t:'video',w:0,h:0});});" +
     "}catch(e){}return JSON.stringify(out);})()"
 
 /** Presses the account's story ring, which is the only way the viewer opens. */

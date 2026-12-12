@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.9"
+    const val VERSION = "1.5.10"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.10" -> listOf(
+            "Instagram opens the story viewer itself now, so the app reads the picture the viewer draws instead of the profile: the size filter no longer throws the story away, and the highest-resolution copy is the one saved." to
+                "انستجرام بقى بيفتح عارض الستوري بنفسه، فالتطبيق بيقرا الصورة اللي العارض بيرسمها بدل البروفايل: فلتر المقاس مبقالوش بيرمي الستوري، وأعلى دقة هي اللي بتتحفظ.",
+            "The account-stories card picks the platform with three icons instead of written names, with a violet frame on the chosen one." to
+                "كارت ستوري الحساب بيختار المنصة بتلات أيقونات بدل الأسماء المكتوبة، والمختار عليه إطار بنفسجي."
+        )
         version == "1.5.9" -> listOf(
             "Instagram sends the stories address to the profile, so the app now presses the story ring itself and then collects what the viewer draws." to
                 "انستجرام بيحوّل رابط الستوري للبروفايل، فالتطبيق بقى يدوس على حلقة الستوري بنفسه وبعدين يجمع اللي بيتعرض.",
