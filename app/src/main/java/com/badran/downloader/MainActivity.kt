@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
@@ -195,6 +196,81 @@ class MainActivity : FragmentActivity() {
 private fun firstUrl(text: String): String {
     val match = Regex("https?://\\S+").find(text)
     return match?.value ?: text.trim()
+}
+
+/** A finished download ready to hand to another app: uri, mime and file name. */
+private data class SharePayload(val uri: android.net.Uri, val mime: String, val name: String)
+
+private fun sharePayload(ctx: android.content.Context, item: DownloadItem): SharePayload? = runCatching {
+    val path = item.path
+    val file = path?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0L }
+    val uri: android.net.Uri
+    if (file != null) {
+        val provider = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+        val readable = runCatching {
+            ctx.contentResolver.openInputStream(provider)?.use { it.read() } != null
+        }.getOrDefault(false)
+        if (!readable) return@runCatching null
+        uri = provider
+    } else {
+        uri = item.contentUri?.let { android.net.Uri.parse(it) } ?: return@runCatching null
+    }
+    val name = (item.savedTo ?: path ?: item.title).substringAfterLast('/')
+    // The mime must describe the bytes actually handed over, never the button the user pressed.
+    var mime = MediaSaver.mimeOf(name.ifBlank { item.title })
+    if (mime == "application/octet-stream") mime = if (item.audioOnly) "audio/mpeg" else "video/mp4"
+    if (!item.audioOnly && file != null) {
+        val realVideo = runCatching { MediaCheck.hasVideo(file) }.getOrDefault(false)
+        Diag.write(ctx, "SHARE", name + " video=" + realVideo + " mime=" + mime)
+        if (mime == "video/webm" || mime == "application/octet-stream") mime = "video/mp4"
+    }
+    SharePayload(uri, mime, name)
+}.getOrNull()
+
+private fun appInstalled(ctx: android.content.Context, pkg: String): Boolean =
+    runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+
+private const val IG_PACKAGE = "com.instagram.android"
+private const val FB_PACKAGE = "com.facebook.katana"
+
+/** True when the device can take a story hand-off for that platform. */
+private fun storyAvailable(ctx: android.content.Context, platform: String): Boolean = when (platform) {
+    "Instagram" -> appInstalled(ctx, IG_PACKAGE)
+    "Facebook" -> appInstalled(ctx, FB_PACKAGE)
+    else -> false
+}
+
+/**
+ * Stories don't take a normal share: each platform has its own extra that turns the send
+ * into an "add to story" hand-off. Nothing is posted by us - the platform's own editor opens.
+ */
+private fun shareStory(ctx: android.content.Context, item: DownloadItem, platform: String) {
+    val payload = sharePayload(ctx, item) ?: return
+    val pkg = when (platform) {
+        "Instagram" -> IG_PACKAGE
+        "Facebook" -> FB_PACKAGE
+        else -> return
+    }
+    if (!appInstalled(ctx, pkg)) return
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        setPackage(pkg)
+        type = payload.mime
+        putExtra(Intent.EXTRA_STREAM, payload.uri)
+        clipData = android.content.ClipData.newRawUri(payload.name, payload.uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        when (platform) {
+            "Instagram" -> putExtra("com.instagram.share.ADD_TO_STORY", true)
+            "Facebook" -> putExtra("com.facebook.stories.ADD_TO_STORY", true)
+        }
+    }
+    runCatching {
+        ctx.grantUriPermission(pkg, payload.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val ok = runCatching {
+        ctx.startActivity(intent)
+        true
+    }.getOrDefault(false)
+    Diag.write(ctx, "SHARE", "story intent -> " + pkg + " type=" + payload.mime + " ok=" + ok)
 }
 
 private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
@@ -1785,6 +1861,18 @@ private fun DownloadsScreen(
                     SheetAction(Icons.Filled.Share, Lang.t("Share", "مشاركة")) {
                         sheetItem = null
                         onShare(sheetTarget)
+                    }
+                    if (!sheetTarget.audioOnly && storyAvailable(ctx, "Instagram")) {
+                        SheetAction(Icons.Filled.CameraAlt, Lang.t("Instagram story", "ستوري انستجرام")) {
+                            sheetItem = null
+                            shareStory(ctx, sheetTarget, "Instagram")
+                        }
+                    }
+                    if (!sheetTarget.audioOnly && storyAvailable(ctx, "Facebook")) {
+                        SheetAction(Icons.Filled.CameraAlt, Lang.t("Facebook story", "ستوري فيسبوك")) {
+                            sheetItem = null
+                            shareStory(ctx, sheetTarget, "Facebook")
+                        }
                     }
                 }
                 SheetAction(Icons.Filled.ContentCopy, Lang.t("Copy link", "نسخ اللينك")) {
