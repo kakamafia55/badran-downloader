@@ -2,14 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.26"
+    const val VERSION = "1.3.27"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.26" -> listOf(
+        version == "1.3.27" -> listOf(
+            "The home banner is bigger and brighter, on a soft violet gradient instead of flat black." to
+                "البانر في الرئيسية بقى أكبر وأوضح، على تدرّج بنفسجي هادي بدل الأسود المسطح.",
             "If a share link can't be resolved, the app now hands the original link to the engine instead of stopping, and the sign-in screen says clearly whether the session was saved." to
                 "لو اللينك ما اتحلّش، التطبيق بيبعت اللينك الأصلي للمحرك بدل ما يقف، وشاشة الدخول بتقول بوضوح هل الجلسة اتحفظت.",
             "Share-link reading now goes up to 3 MB of the page and stops at the first match, and the sign-in screen only reports success when a real session cookie exists." to

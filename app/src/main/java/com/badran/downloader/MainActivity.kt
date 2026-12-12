@@ -1311,18 +1311,13 @@ private fun HomeScreen(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF0B0714))
-                .border(1.dp, Violet.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
+                .border(1.dp, Violet.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
         ) {
             Image(
                 painter = androidx.compose.ui.res.painterResource(id = R.drawable.hero_logo),
                 contentDescription = "Badran Downloader",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 74.dp),
-                contentScale = ContentScale.Fit
+                modifier = Modifier.fillMaxWidth(),
+                contentScale = ContentScale.FillWidth
             )
         }
 

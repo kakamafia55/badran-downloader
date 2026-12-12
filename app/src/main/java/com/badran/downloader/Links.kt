@@ -76,7 +76,9 @@ object Links {
         if (!url.startsWith("http")) return Resolution(url)
         if (!looksRedirect(url)) return Resolution(url)
         log?.invoke("start " + url + " cookie=" + (if (cookie.isNullOrBlank()) "none" else "yes"))
-        val followed = follow(url, cookie, timeoutMs) ?: url
+        val raw = follow(url, cookie, timeoutMs) ?: url
+        // A redirect that lands on another platform is not this post: keep the shared link.
+        val followed = if (raw == url || accept(raw, url) != null) raw else url
         if (!looksRedirect(followed)) {
             log?.invoke("resolved by redirect -> " + followed)
             return Resolution(followed)
@@ -141,41 +143,42 @@ object Links {
     private fun findLink(text: String, url: String): String? {
         metaPatterns.firstNotNullOfOrNull { pattern ->
             pattern.find(text)?.groupValues?.get(1)?.takeIf { looksLikePost(it) }
-        }?.let { return it }
+        }?.let { accept(it, url) }?.let { return it }
 
         postPatterns.asSequence()
             .flatMap { pattern -> Regex(pattern).findAll(text).map { it.value } }
-            .firstOrNull()?.let { return it }
+            .firstNotNullOfOrNull { accept(it, url) }?.let { return it }
 
         Regex("url=([^\"'>\\s]+)", RegexOption.IGNORE_CASE)
             .findAll(text)
             .map { it.groupValues[1] }
-            .firstOrNull { it.startsWith("http") && looksLikePost(it) }?.let { return it }
+            .firstNotNullOfOrNull { if (it.startsWith("http")) accept(it, url) else null }
+            ?.let { return it }
 
         Regex("\"shortcode\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
             .find(text)?.groupValues?.get(1)
-            ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+            ?.let { accept("https://www.instagram.com/reel/" + it + "/", url) }?.let { return it }
 
         Regex("instagram\\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]{9,14})")
             .find(text)?.groupValues?.get(1)
-            ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+            ?.let { accept("https://www.instagram.com/reel/" + it + "/", url) }?.let { return it }
 
         if (url.contains("instagram")) {
             Regex("\"code\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
                 .find(text)?.groupValues?.get(1)
-                ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+                ?.let { accept("https://www.instagram.com/reel/" + it + "/", url) }?.let { return it }
         }
 
         if (url.contains("facebook")) {
             Regex("\"video_id\"\\s*:\\s*\"([0-9]{6,25})\"").find(text)?.groupValues?.get(1)
-                ?.let { return "https://www.facebook.com/watch/?v=" + it }
+                ?.let { accept("https://www.facebook.com/watch/?v=" + it, url) }?.let { return it }
             Regex("facebook\\.com/reel/([0-9]{6,25})").find(text)?.groupValues?.get(1)
-                ?.let { return "https://www.facebook.com/reel/" + it }
+                ?.let { accept("https://www.facebook.com/reel/" + it, url) }?.let { return it }
         }
 
         val tiktokId = Regex("\"id\"\\s*:\\s*\"([0-9]{15,22})\"").find(text)?.groupValues?.get(1)
         if (url.contains("tiktok") && tiktokId != null) {
-            return "https://www.tiktok.com/@i/video/" + tiktokId
+            return accept("https://www.tiktok.com/@i/video/" + tiktokId, url)
         }
         return null
     }
@@ -231,7 +234,8 @@ object Links {
         conn.disconnect()
         log?.invoke(
             "scan " + status + " ua=" + (if (userAgent == UA_DESKTOP) "desktop" else "mobile") +
-                " " + url + " bytes=" + sb.length + (if (found != null) " hit" else " miss")
+                " " + url + " bytes=" + sb.length +
+                (if (found != null) " hit " + found else " miss")
         )
         found to wall
     }.getOrElse { null to false }
