@@ -31,8 +31,9 @@ class DownloadService : Service() {
             Updater.state.phase.value = "downloading"
             Thread {
                 val target = Updater.targetFile(this, version)
+                var failure: String? = null
                 val ok = runCatching {
-                    Updater.download(url, target) { percent, read, total ->
+                    Updater.download(this, url, target) { percent, read, total ->
                         Updater.state.percent.value = percent
                         Updater.state.readBytes.value = read
                         Updater.state.totalBytes.value = total
@@ -50,7 +51,11 @@ class DownloadService : Service() {
                             )
                         }
                     }
+                }.onFailure { t ->
+                    failure = (t as? Updater.UpdateError)?.reason ?: "network"
+                    Diag.write(this, "UPDATE", "failed: " + failure + " " + t.message)
                 }.isSuccess
+                Updater.state.reason.value = failure
                 Updater.state.phase.value = if (ok) "ready" else "error"
                 if (ok) notifyReady(this, target)
                 runCatching { stopForeground(STOP_FOREGROUND_DETACH) }

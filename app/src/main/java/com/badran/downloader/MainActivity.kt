@@ -540,6 +540,7 @@ private fun AppRoot(initialUrl: String?) {
     val updateProgress by Updater.state.percent.collectAsState()
     val updateRead by Updater.state.readBytes.collectAsState()
     val updateTotal by Updater.state.totalBytes.collectAsState()
+    val updateReason by Updater.state.reason.collectAsState()
 
     var tab by remember { mutableStateOf(0) }
     var url by remember { mutableStateOf("") }
@@ -1152,13 +1153,48 @@ private fun AppRoot(initialUrl: String?) {
                         ) { Text("INSTALL", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
                     }
                     "error" -> {
+                        val reason = updateReason
+                        val message = when (reason) {
+                            "http403" -> "GitHub is limiting update requests right now. Try again in a few minutes."
+                            "http404" -> "This update file is no longer on GitHub. Install it from the releases page."
+                            "space" -> "Not enough free space for the update (" + formatSize(release.sizeBytes) + ")."
+                            "incomplete" -> "The download stopped before it finished. Tap try again to resume it."
+                            "storage" -> "The update file couldn't be saved on this phone."
+                            "redirects" -> "GitHub kept redirecting the download. Use the releases page instead."
+                            else -> "Couldn't download the update. Check your connection and try again."
+                        }
                         Text(
-                            "Couldn't download the update. Check your connection and try again.",
+                            message,
                             fontSize = 11.5.sp,
                             color = Color(0xFFFF9AAE),
                             lineHeight = 17.sp
                         )
-                        Spacer(Modifier.height(12.dp))
+                        if (reason != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Reason: " + reason,
+                                fontSize = 9.5.sp,
+                                color = Color(0xFF7E849C)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updater.releasesPage()))
+                                    )
+                                }
+                            }
+                        ) {
+                            Text(
+                                "Open the releases page",
+                                color = Violet,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Button(
                             onClick = {
                                 Updater.state.reset()
@@ -1460,28 +1496,6 @@ private fun HomeScreen(
             Box(Modifier.clickable { onPlay(item) }) { DownloadRow(item) }
         }
 
-        Spacer(Modifier.height(18.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Surface1)
-                .padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Green.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) { Text("OK", color = Green, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
-            Spacer(Modifier.width(11.dp))
-            Column {
-                Text("Engine ready", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TextMain)
-                Text("yt-dlp " + engineVersion, fontSize = 10.5.sp, color = TextMuted)
-            }
-        }
         Spacer(Modifier.height(18.dp))
         Text(
             copyrightLine(),
@@ -2475,8 +2489,8 @@ private fun SettingsScreen(
 
 /** Copyright line; the year comes from the device clock so it never goes stale. */
 private fun copyrightLine(): String =
-    "\u00A9 " + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString() +
-        " ENG-Mohamed Badran"
+    "ENG-Mohamed Badran \u00A9 " +
+        java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
 
 @Composable
 private fun SettingRow(title: String, subtitle: String, action: String, onClick: () -> Unit) {

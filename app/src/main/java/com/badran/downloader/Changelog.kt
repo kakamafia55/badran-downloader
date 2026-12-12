@@ -2,14 +2,18 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.21"
+    const val VERSION = "1.3.23"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.21" -> listOf(
+        version == "1.3.23" -> listOf(
+            "The engine line is gone from the home screen, and the copyright now reads ENG-Mohamed Badran © <year>." to
+                "سطر المحرك اتشال من الرئيسية، والحقوق بقت ENG-Mohamed Badran © السنة.",
+            "In-app updates fixed: GitHub redirects are followed properly and a failed download now says why." to
+                "تحديث التطبيق من جواه اتصلّح: بيتابع تحويلات GitHub صح، ولو التنزيل فشل بيقول السبب.",
             "New app icon: the same mark, 10% thinner, with a cleaner notification icon and a refreshed splash." to
                 "أيقونة جديدة: نفس العلامة بس أنحف 10%، مع أيقونة إشعار أنضف وشاشة بداية محدّثة.",
             "Sharing opens a small popup right above the share button with the app icons, instead of a bottom sheet." to

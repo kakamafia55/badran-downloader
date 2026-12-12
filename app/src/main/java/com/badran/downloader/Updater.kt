@@ -20,6 +20,10 @@ object Updater {
 
     private const val REPO = "kakamafia55/badran-downloader"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
+
+    /** A download failure with a reason the screen can explain, instead of one vague message. */
+    class UpdateError(val reason: String) : Exception(reason)
 
     data class Release(val version: String, val apkUrl: String, val sizeBytes: Long)
 
@@ -29,12 +33,14 @@ object Updater {
         val percent = MutableStateFlow(0)
         val readBytes = MutableStateFlow(0L)
         val totalBytes = MutableStateFlow(0L)
+        val reason = MutableStateFlow<String?>(null)
 
         fun reset() {
             phase.value = "idle"
             percent.value = 0
             readBytes.value = 0L
             totalBytes.value = 0L
+            reason.value = null
         }
     }
 
@@ -101,42 +107,111 @@ object Updater {
         return if (isNewer(release.version, installedVersion(ctx))) release else null
     }
 
-    fun download(apkUrl: String, target: File, onProgress: (Int, Long, Long) -> Unit) {
-        var existing = if (target.exists()) target.length() else 0L
+    fun releasesPage(): String = RELEASES_PAGE
 
-        fun open(rangeFrom: Long): HttpURLConnection =
-            (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+    /**
+     * GitHub answers a release asset with a 302 to objects.githubusercontent.com, and those
+     * hops are followed by hand here: the platform connection silently gives up on some of
+     * them, which is what made the in-app update fail with a generic message.
+     */
+    private fun openFollowing(url: String, rangeFrom: Long): HttpURLConnection {
+        var current = url
+        var hops = 0
+        while (hops < 6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20000
                 readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "BadranDownloader")
-                if (rangeFrom > 0) setRequestProperty("Range", "bytes=" + rangeFrom + "-")
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "BadranDownloader/1.0 (Android)")
+                setRequestProperty("Accept", "application/octet-stream")
+                if (rangeFrom > 0L) setRequestProperty("Range", "bytes=" + rangeFrom + "-")
             }
+            val code = try {
+                conn.responseCode
+            } catch (t: Throwable) {
+                conn.disconnect()
+                throw UpdateError("network")
+            }
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw UpdateError("http" + code)
+                current = if (location.startsWith("http")) location
+                else URL(URL(current), location).toString()
+                hops++
+                continue
+            }
+            return conn
+        }
+        throw UpdateError("redirects")
+    }
 
-        var conn = open(existing)
-        if (existing > 0 && conn.responseCode == HttpURLConnection.HTTP_OK) {
+    fun download(ctx: Context, apkUrl: String, target: File, onProgress: (Int, Long, Long) -> Unit) {
+        val dir = target.parentFile
+        if (dir != null && !dir.exists()) dir.mkdirs()
+        if (dir != null && !dir.canWrite()) throw UpdateError("storage")
+
+        var existing = if (target.exists()) target.length() else 0L
+        var conn = openFollowing(apkUrl, existing)
+        if (existing > 0L && conn.responseCode == HttpURLConnection.HTTP_OK) {
             // The server ignored the range, so start the file over.
             conn.disconnect()
             target.delete()
             existing = 0L
-            conn = open(0L)
+            conn = openFollowing(apkUrl, 0L)
         }
-        val resumed = conn.responseCode == HttpURLConnection.HTTP_PARTIAL
-        val total = if (resumed) existing + conn.contentLength else conn.contentLength.toLong()
-        var read = existing
-        conn.inputStream.use { input ->
-            java.io.FileOutputStream(target, resumed).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n <= 0) break
-                    output.write(buffer, 0, n)
-                    read += n
-                    onProgress(if (total > 0) ((read * 100) / total).toInt() else 0, read, total)
-                }
+        val code = conn.responseCode
+        if (code == HttpURLConnection.HTTP_FORBIDDEN) {
+            conn.disconnect()
+            throw UpdateError("http403")
+        }
+        if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+            conn.disconnect()
+            throw UpdateError("http404")
+        }
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw UpdateError("http" + code)
+        }
+        val resumed = code == HttpURLConnection.HTTP_PARTIAL
+        val length = conn.contentLength.toLong()
+        val total = if (resumed) existing + length else length
+
+        if (total > 0L && dir != null) {
+            val free = dir.usableSpace
+            if (free in 1 until total) {
+                conn.disconnect()
+                throw UpdateError("space")
             }
         }
+
+        var read = existing
+        try {
+            conn.inputStream.use { input ->
+                java.io.FileOutputStream(target, resumed).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n <= 0) break
+                        output.write(buffer, 0, n)
+                        read += n
+                        onProgress(if (total > 0) ((read * 100) / total).toInt() else 0, read, total)
+                    }
+                    output.flush()
+                }
+            }
+        } catch (t: Throwable) {
+            conn.disconnect()
+            Diag.write(ctx, "UPDATE", "read failed at " + read + "/" + total + " " + t.javaClass.simpleName)
+            throw UpdateError("network")
+        }
         conn.disconnect()
+        if (total > 0L && read != total) {
+            Diag.write(ctx, "UPDATE", "short file " + read + "/" + total)
+            throw UpdateError("incomplete")
+        }
+        if (!target.exists() || target.length() < 1024L) throw UpdateError("incomplete")
+        Diag.write(ctx, "UPDATE", "downloaded " + target.length() + " bytes to " + target.absolutePath)
         onProgress(100, read, total)
     }
 
@@ -149,8 +224,9 @@ object Updater {
         runCatching { ctx.startActivity(intent) }
     }
 
+    /** Cache storage: no permission needed and nothing the user has to clean up. */
     fun targetFile(ctx: Context, version: String): File {
-        val dir = File(ctx.getExternalFilesDir(null), "updates")
+        val dir = File(ctx.cacheDir, "updates")
         if (!dir.exists()) dir.mkdirs()
         return File(dir, "update-$version.apk")
     }
