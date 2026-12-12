@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.2"
+    const val VERSION = "1.5.3"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.3" -> listOf(
+            "File counts read correctly now: 1 file, 2 files, 9 files - not \"1 files\"." to
+                "عدد الملفات بقى مظبوط: ملف واحد، ملفين، 9 ملفات - مش \"1 files\".",
+            "The bottom bar steps out of the way on Stats, Storage, Statuses, the player and the platform screens, so it never shows the wrong tab." to
+                "الشريط السفلي بيختفي في شاشات الإحصائيات والتخزين والحالات والمشغل والمنصات، فمش بيوري تبويب غلط."
+        )
         version == "1.5.2" -> listOf(
             "The direct download link is kept only for public platforms (YouTube, X, Pinterest). Instagram, Facebook and TikTok posts keep their own link instead, because their media address expires within hours." to
                 "رابط التحميل المباشر بقى بيتحفظ للمنصات العامة بس (يوتيوب و X وبينترست). منشورات انستجرام وفيسبوك وتيك توك بيفضل معاها لينك المنشور نفسه، لأن رابط الميديا بتاعهم بيخلص بعد ساعات.",

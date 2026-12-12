@@ -32,6 +32,14 @@ import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
 import com.badran.downloader.ui.Violet
 
+/** "1 file", "2 files", "9 files" - and the same care in Arabic. */
+fun filesLabel(n: Int): String = when {
+    n == 1 -> Lang.t("1 file", "ملف واحد")
+    n == 2 -> Lang.t("2 files", "ملفين")
+    n in 3..10 -> n.toString() + Lang.t(" files", " ملفات")
+    else -> n.toString() + Lang.t(" files", " ملف")
+}
+
 private fun sizeText(bytes: Long): String {
     if (bytes <= 0L) return "0 MB"
     val mb = bytes / (1024.0 * 1024.0)
@@ -145,7 +153,7 @@ fun StatsScreen(items: List<DownloadItem>, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                done.size.toString() + Lang.t(" files", " ملف"),
+                filesLabel(done.size),
                 color = TextMuted,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold
@@ -191,7 +199,7 @@ fun StatsScreen(items: List<DownloadItem>, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        stat.count.toString() + Lang.t(" files", " ملف"),
+                        filesLabel(stat.count),
                         color = TextMuted,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold

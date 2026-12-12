@@ -1098,8 +1098,8 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         saveFolder = saveFolder,
                         onChooseFolder = { folderLauncher.launch(null) },
-                        storageLabel = items.count { it.status == DStatus.DONE }.toString() +
-                            Lang.t(" files · ", " ملف · ") +
+                        storageLabel = filesLabel(items.count { it.status == DStatus.DONE }) +
+                            " · " +
                             formatSize(items.filter { it.status == DStatus.DONE }.sumOf { it.sizeBytes }),
                         onToggleLanguage = {
                             val next = if (Lang.isArabic) "en" else "ar"
@@ -1377,7 +1377,20 @@ private fun AppRoot(initialUrl: String?) {
         )
     }
 
-        BottomBar(tab) { tab = it }
+        val subScreen = playing != null || browserOpen || storageOpen || statsOpen ||
+            statusesOpen || showPlatforms
+        if (!subScreen) BottomBar(tab) { target ->
+            // A tab press always wins over whatever sub-screen was open: without this the
+            // route keeps pointing at that sub-screen and the bar looks dead.
+            info = null
+            showPlatforms = false
+            storageOpen = false
+            statsOpen = false
+            statusesOpen = false
+            browserOpen = false
+            playing = null
+            tab = target
+        }
     }
 
     val renaming = renameTarget
@@ -2532,7 +2545,7 @@ private fun DownloadsScreen(
                 Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    finished.size.toString() + " " + Lang.t("saved", "محفوظ") +
+                    filesLabel(finished.size) +
                         " · " + formatSize(usedBytes),
                     fontSize = 10.5.sp,
                     color = TextMuted,
@@ -3263,7 +3276,7 @@ private fun StorageScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            done.size.toString() + Lang.t(" files · ", " ملف · ") + formatSize(total),
+            filesLabel(done.size) + " · " + formatSize(total),
             color = TextMuted,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold
