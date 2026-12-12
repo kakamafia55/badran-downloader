@@ -158,22 +158,43 @@ object Engine {
         val photo = lastRaw.contains("no video formats", ignoreCase = true) ||
             lastRaw.contains("no formats", ignoreCase = true)
         if (photo) {
-            val still = Images.find(target, cookie) ?: Images.find(url, cookie)
-            if (still != null) {
+            val code = Images.shortcodeFrom(lastRaw)
+            val images = Images.findAll(target, cookie, code = code)
+                .ifEmpty { Images.findAll(url, cookie, code = code) }
+            if (images.isNotEmpty()) {
                 runCatching {
-                    Diag.write(AppHolder(), "LINK", "photo fallback -> " + still.take(140))
+                    Diag.write(
+                        AppHolder(),
+                        "LINK",
+                        "photo fallback -> " + images.size + " item(s), first=" + images.first().take(120)
+                    )
+                }
+                val formats = images.mapIndexed { i, _ ->
+                    MediaFormat(
+                        if (images.size == 1) PHOTO else PHOTO + ":" + i,
+                        if (images.size == 1) "Photo" else "Photo " + (i + 1),
+                        "jpg",
+                        null,
+                        "image",
+                        false
+                    )
                 }
                 return MediaInfo(
                     url = url,
-                    title = "Photo",
+                    title = if (images.size == 1) "Photo" else "Photos (" + images.size + ")",
                     uploader = "",
-                    thumbnail = still,
+                    thumbnail = images.first(),
                     durationSec = 0,
-                    videoFormats = listOf(MediaFormat(PHOTO, "Photo", "jpg", null, "image", false)),
+                    videoFormats = formats,
                     audioFormats = emptyList(),
-                    imageUrl = still
+                    imageUrl = images.first()
                 )
             }
+            throw EngineError(
+                "This is a photo post, and Instagram didn't hand the image to the app. " +
+                    "Tap \"Open the story inside the app\" and save it from there.",
+                lastRaw
+            )
         }
 
         val loginWall = resolution.loginWall
@@ -284,9 +305,11 @@ object Engine {
             if (target != url) Diag.write(BadranAppHolder.ctx, "LINK", "resolved " + url + " -> " + target)
         }
 
-        if (formatId == PHOTO) {
+        if (formatId != null && formatId.startsWith(PHOTO)) {
+            val index = formatId.substringAfter(':', "0").toIntOrNull() ?: 0
             val photoCookie = downloadCookieHost?.let { Cookies.cookieHeader(BadranAppHolder.ctx, it) }
-            val imageUrl = Images.find(target, photoCookie) ?: Images.find(url, photoCookie)
+            val images = Images.findAll(target, photoCookie).ifEmpty { Images.findAll(url, photoCookie) }
+            val imageUrl = images.getOrNull(index) ?: images.firstOrNull()
                 ?: throw EngineError(
                     "This post has no video, and the photo couldn't be read. Try the link again.",
                     "photo fallback found nothing for " + target

@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.31"
+    const val VERSION = "1.3.32"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.32" -> listOf(
+            "Photos and carousels now come from Instagram's own media endpoint with your saved session: every image in the post is listed, and the one you pick is saved to the gallery." to
+                "الصور والكاروسيل بقت بتيجي من endpoint انستجرام نفسه بجلستك المحفوظة: كل صورة في المنشور بتظهر، واللي تختارها بتتحفظ في المعرض.",
+            "The in-app page now reads what it actually drew (image and video addresses) instead of the raw page, and shows how many items it found." to
+                "صفحة التطبيق بقت بتقرا اللي اترسم فعلًا (عناوين الصور والفيديو) بدل الصفحة الخام، وبتقول كام عنصر لقت.",
+            "When a photo still can't be read, the message says exactly that instead of the old video-only wording." to
+                "لو الصورة لسه ما اتقريتش، الرسالة بتقول ده بالظبط بدل كلام الفيديو القديم."
+        )
         version == "1.3.31" -> listOf(
             "Photo posts now download: when a link has no video, the app takes the largest image the page offers, saves it to the gallery and shows it in your downloads like anything else." to
                 "منشورات الصور بقت بتتحمل: لو اللينك مفيش فيه فيديو، التطبيق بياخد أكبر صورة في الصفحة ويحفظها في المعرض وتظهر في التحميلات زي أي حاجة تانية.",
