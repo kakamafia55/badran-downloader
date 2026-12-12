@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -160,11 +161,15 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStart() {
+        val started = System.currentTimeMillis()
         super.onStart()
-        if (!Prefs.appLock(this) || !lockAvailable(this)) return
+        // Nothing here may touch the biometric service on the main thread: on some phones that
+        // call takes long enough to freeze the screen on the way back from the background.
+        if (!Prefs.appLock(this) || lockAvailableCached(this) == false) return
         val away = if (backgroundedAt == 0L) Long.MAX_VALUE
         else System.currentTimeMillis() - backgroundedAt
         if (away >= Prefs.lockTimeout(this) * 1000L) locked = true
+        Diag.write(this, "RESUME", "onStart " + (System.currentTimeMillis() - started) + "ms")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -245,6 +250,17 @@ private fun shareToPackage(
     storyExtra: String? = null
 ) {
     val payload = sharePayload(ctx, item) ?: return
+    shareFileToPackage(ctx, payload, pkg, storyExtra, item)
+}
+
+/** Hands one prepared file to one package. Shared by normal sends and prepared story files. */
+private fun shareFileToPackage(
+    ctx: android.content.Context,
+    payload: SharePayload,
+    pkg: String,
+    storyExtra: String? = null,
+    item: DownloadItem? = null
+) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         setPackage(pkg)
         type = payload.mime
@@ -264,17 +280,30 @@ private fun shareToPackage(
         "SHARE",
         "to=" + pkg + " type=" + payload.mime + " extra=" + (storyExtra ?: "-") + " ok=" + ok
     )
-    if (!ok) {
+    if (!ok && item != null) {
         // No activity took it: fall back to the system chooser so nothing dies silently.
         shareItem(ctx, item)
     }
 }
 
-private fun shareStory(ctx: android.content.Context, item: DownloadItem, platform: String) {
-    when (platform) {
-        "Instagram" -> shareToPackage(ctx, item, IG_PACKAGE, "com.instagram.share.ADD_TO_STORY")
-        "Facebook" -> shareToPackage(ctx, item, FB_PACKAGE, "com.facebook.stories.ADD_TO_STORY")
+/** Story hand-off after StoryPrep has produced an MP4 that Instagram/Facebook will accept. */
+private fun sharePreparedStory(
+    ctx: android.content.Context,
+    prep: StoryPrep.Prepared,
+    pkg: String,
+    storyExtra: String,
+    item: DownloadItem
+) {
+    val file = prep.file ?: return
+    val uri = runCatching {
+        FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+    }.getOrNull() ?: return
+    val name = if (prep.original) {
+        (item.savedTo ?: item.path ?: "video.mp4").substringAfterLast('/')
+    } else {
+        (item.title.ifBlank { "story" }) + ".mp4"
     }
+    shareFileToPackage(ctx, SharePayload(uri, "video/mp4", name), pkg, storyExtra, item)
 }
 
 /** Launcher icon of an installed app, drawn to a bitmap for the in-app share sheet. */
@@ -1146,7 +1175,7 @@ private fun HomeScreen(
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xFF0B0714))
                 .border(1.dp, Violet.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -1154,7 +1183,7 @@ private fun HomeScreen(
                 contentDescription = "Badran Downloader",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 124.dp),
+                    .heightIn(max = 74.dp),
                 contentScale = ContentScale.Fit
             )
         }
@@ -1351,6 +1380,15 @@ private fun HomeScreen(
                 Text("yt-dlp " + engineVersion, fontSize = 10.5.sp, color = TextMuted)
             }
         }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            copyrightLine(),
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            fontSize = 9.5.sp,
+            color = Color(0xFF5B6076),
+            fontWeight = FontWeight.Medium
+        )
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -1747,6 +1785,9 @@ private fun DownloadsScreen(
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var shareTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    var storyBusy by remember { mutableStateOf<String?>(null) }
+    var storyError by remember { mutableStateOf<String?>(null) }
+    val storyScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun kindOf(item: DownloadItem): String {
@@ -1897,6 +1938,30 @@ private fun DownloadsScreen(
         }
     }
 
+    fun startStory(item: DownloadItem, pkg: String, extra: String) {
+        if (storyBusy != null) return
+        storyError = null
+        storyBusy = Lang.t("Preparing the video for the story…", "بنجهّز الفيديو للستوري…")
+        storyScope.launch {
+            val prep = withContext(Dispatchers.IO) {
+                StoryPrep.prepare(ctx, item.path ?: item.savedTo, item.title)
+            }
+            storyBusy = null
+            if (prep.file == null) {
+                storyError = prep.error
+                    ?: Lang.t("Could not prepare this video.", "مش عارف أجهّز الفيديو ده.")
+                return@launch
+            }
+            sharePreparedStory(ctx, prep, pkg, extra, item)
+            shareTarget = null
+            if (!prep.original) {
+                val tmp = prep.file ?: return@launch
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed({ runCatching { tmp.delete() } }, 120_000L)
+            }
+        }
+    }
+
     val sharing = shareTarget
     if (sharing != null) {
         val apps = listOf(
@@ -1935,28 +2000,70 @@ private fun DownloadsScreen(
                             fallback = Icons.Filled.Share
                         ) {
                             shareTarget = null
-                            when (key) {
-                                "whatsapp" -> shareToPackage(ctx, sharing, pkg)
-                                "instagram" -> if (sharing.audioOnly) {
-                                    shareToPackage(ctx, sharing, pkg)
-                                } else {
-                                    shareToPackage(
-                                        ctx, sharing, pkg,
-                                        "com.instagram.share.ADD_TO_STORY"
-                                    )
-                                }
-                                "facebook" -> if (sharing.audioOnly) {
-                                    shareToPackage(ctx, sharing, pkg)
-                                } else {
-                                    shareToPackage(
-                                        ctx, sharing, pkg,
-                                        "com.facebook.stories.ADD_TO_STORY"
-                                    )
-                                }
-                                else -> shareToPackage(ctx, sharing, pkg)
+                            shareToPackage(ctx, sharing, pkg)
+                        }
+                    }
+                }
+                if (!sharing.audioOnly &&
+                    (appInstalled(ctx, IG_PACKAGE) || appInstalled(ctx, FB_PACKAGE))
+                ) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        Lang.t("Share as a story", "شارك كستوري"),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextMuted
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (appInstalled(ctx, IG_PACKAGE)) {
+                            ShareAppButton(
+                                label = Lang.t("Instagram", "انستجرام"),
+                                icon = appIconBitmap(ctx, IG_PACKAGE),
+                                fallback = Icons.Filled.Share
+                            ) {
+                                startStory(
+                                    sharing, IG_PACKAGE,
+                                    "com.instagram.share.ADD_TO_STORY"
+                                )
+                            }
+                        }
+                        if (appInstalled(ctx, FB_PACKAGE)) {
+                            ShareAppButton(
+                                label = Lang.t("Facebook", "فيسبوك"),
+                                icon = appIconBitmap(ctx, FB_PACKAGE),
+                                fallback = Icons.Filled.Share
+                            ) {
+                                startStory(
+                                    sharing, FB_PACKAGE,
+                                    "com.facebook.stories.ADD_TO_STORY"
+                                )
                             }
                         }
                     }
+                }
+                val busy = storyBusy
+                if (busy != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Violet
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(busy, fontSize = 11.5.sp, color = TextMain, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                val storyIssue = storyError
+                if (storyIssue != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        storyIssue,
+                        fontSize = 11.5.sp,
+                        color = Color(0xFFFF6B6B),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 SheetAction(Icons.Filled.Share, Lang.t("Other apps", "تطبيقات أخرى")) {

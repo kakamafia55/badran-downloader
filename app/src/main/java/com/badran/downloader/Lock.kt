@@ -38,12 +38,32 @@ import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
 import com.badran.downloader.ui.Violet
 
+/**
+ * The biometric service answers over IPC, and on some phones that call blocks the main thread
+ * long enough to freeze the screen on the way back from the background, so the answer is cached.
+ */
+@Volatile
+private var lockAvailableCache: Boolean? = null
+
 /** True when this phone can actually do a biometric or device-credential check. */
 fun lockAvailable(ctx: android.content.Context): Boolean {
-    val manager = BiometricManager.from(ctx)
+    lockAvailableCache?.let { return it }
     val allowed = BiometricManager.Authenticators.BIOMETRIC_WEAK or
         BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    return manager.canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS
+    val ok = runCatching {
+        BiometricManager.from(ctx).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
+    lockAvailableCache = ok
+    return ok
+}
+
+/** Cached answer, or null when it has not been computed yet. Never blocks on IPC. */
+fun lockAvailableCached(ctx: android.content.Context): Boolean? = lockAvailableCache
+
+/** Warms the cache off the main thread so the first screen never waits for it. */
+fun warmLockAvailability(ctx: android.content.Context) {
+    if (lockAvailableCache != null) return
+    Thread({ runCatching { lockAvailable(ctx) } }, "badran-lock").apply { isDaemon = true }.start()
 }
 
 fun promptUnlock(activity: FragmentActivity, onSuccess: () -> Unit, onFail: (String) -> Unit) {

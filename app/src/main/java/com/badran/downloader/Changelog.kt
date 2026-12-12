@@ -2,14 +2,20 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.17"
+    const val VERSION = "1.3.18"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.17" -> listOf(
+        version == "1.3.18" -> listOf(
+            "The home banner is smaller, and the copyright line now sits at the end of the home page too." to
+                "البانر بقى أصغر، وسطر الحقوق بقى في آخر الصفحة الرئيسية كمان.",
+            "Coming back from the background no longer freezes: the biometric check no longer runs on the main thread." to
+                "الرجوع من الخلفية مش بيعلّق التطبيق: فحص البصمة مش بيشتغل على الـmain thread.",
+            "Story sharing to Instagram and Facebook now checks the video and converts it to MP4 H.264/AAC first, so it stops hanging. Videos over 60 seconds say so instead of waiting." to
+                "شير الستوري لانستجرام وفيسبوك بقى بيفحص الفيديو ويحوّله MP4 H.264/AAC الأول، فمش بيعلّق. والفيديو الأطول من 60 ثانية بيقولك بصراحة.",
             "The full horizontal logo now sits at the top of the home screen as a clean banner." to
                 "الشعار الأفقي بقى بانر في أعلى الصفحة الرئيسية.",
             "New logo everywhere: launcher icon, splash screen, the mark at the top of the app, and a clean notification icon." to

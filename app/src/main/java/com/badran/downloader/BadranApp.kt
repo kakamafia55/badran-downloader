@@ -11,6 +11,7 @@ class BadranApp : Application() {
         Diag.watchMainThread(this)
         // Everything heavy (yt-dlp, ffmpeg, saved downloads) is prepared off the main thread.
         Thread({
+            runCatching { warmLockAvailability(this) }
             runCatching { Repo.load(this) }
             runCatching { Engine.ensureReady(this) }
         }, "badran-warmup").apply { isDaemon = true }.start()
