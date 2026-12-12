@@ -83,7 +83,7 @@ class DownloadService : Service() {
 
         private fun build(ctx: Context, title: String, text: String, progress: Int, indeterminate: Boolean) =
             NotificationCompat.Builder(ctx, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_badran)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setOnlyAlertOnce(true)
@@ -111,7 +111,7 @@ class DownloadService : Service() {
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
                 )
                 val done = NotificationCompat.Builder(ctx, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_stat_badran)
                     .setContentTitle("Update ready to install")
                     .setContentText("Tap to install the new version")
                     .setContentIntent(pending)
@@ -135,7 +135,7 @@ class DownloadService : Service() {
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
                 )
                 val done = NotificationCompat.Builder(ctx, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_stat_badran)
                     .setContentTitle("Download finished")
                     .setContentText(title)
                     .setContentIntent(pending)

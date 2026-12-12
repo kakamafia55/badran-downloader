@@ -80,6 +80,7 @@ import android.graphics.Bitmap
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -1140,55 +1141,19 @@ private fun HomeScreen(
     ) {
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Surface1)
-                    .border(1.dp, BrandBrush, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(Modifier.size(17.dp)) {
-                    val w = size.width
-                    val cx = w / 2f
-                    val stroke = w * 0.115f
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(cx, w * 0.12f),
-                        end = Offset(cx, w * 0.60f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(w * 0.26f, w * 0.42f),
-                        end = Offset(cx, w * 0.66f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(w * 0.74f, w * 0.42f),
-                        end = Offset(cx, w * 0.66f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Violet,
-                        start = Offset(w * 0.16f, w * 0.88f),
-                        end = Offset(w * 0.84f, w * 0.88f),
-                        strokeWidth = stroke * 0.85f,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
+            Image(
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.brand_mark),
+                contentDescription = "Badran",
+                modifier = Modifier.size(44.dp)
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f, fill = false)) {
                 Text(
-                    "Badran",
-                    fontSize = 21.sp,
+                    "BADRAN",
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = TextMain,
+                    letterSpacing = 1.2.sp,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Clip
