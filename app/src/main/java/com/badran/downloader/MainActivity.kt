@@ -99,6 +99,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -708,7 +712,26 @@ private fun AppRoot(initialUrl: String?) {
             val ok = withContext(Dispatchers.IO) {
                 var saved = 0
                 chosen.forEachIndexed { i, item ->
-                    if (saveItemQuiet(ctx, item, i + 1)) saved++
+                    val name = "badran_" + System.currentTimeMillis() + "_" + (i + 1) + "." +
+                        extensionOf(item.url, item.video)
+                    val file = java.io.File(ctx.cacheDir, name)
+                    if (grabToFile(item.url, file)) {
+                        val published = MediaSaver.publish(ctx, file)
+                        Repo.recordSaved(
+                            ctx = ctx,
+                            url = item.url,
+                            title = Lang.t(
+                                if (item.video) "Instagram video" else "Instagram photo",
+                                if (item.video) "فيديو انستجرام" else "صورة انستجرام"
+                            ),
+                            thumb = item.url,
+                            platform = Repo.platformOf(url),
+                            sizeBytes = file.length(),
+                            savedTo = published.displayPath,
+                            contentUri = published.contentUri
+                        )
+                        saved++
+                    }
                 }
                 saved
             }
@@ -1364,6 +1387,88 @@ private fun NavItem(label: String, icon: ImageVector, active: Boolean, onClick: 
     }
 }
 
+/**
+ * The brand card, with one violet light that keeps travelling around its edge: a quiet loading
+ * cue that runs the whole time the screen is open.
+ */
+@Composable
+private fun HeroBanner() {
+    val travel = rememberInfiniteTransition(label = "hero")
+    val phase by travel.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+        label = "phase"
+    )
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+    ) {
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val span = widthPx.coerceAtLeast(1f)
+        val start = Offset((phase * 2.4f - 0.7f) * span, 0f)
+        val brush = Brush.linearGradient(
+            colors = listOf(
+                Violet.copy(alpha = 0.12f),
+                Violet.copy(alpha = 0.95f),
+                Blue.copy(alpha = 0.65f),
+                Violet.copy(alpha = 0.12f)
+            ),
+            start = start,
+            end = Offset(start.x + span * 0.55f, span * 0.35f)
+        )
+        Image(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.hero_logo),
+            contentDescription = "Badran Downloader",
+            modifier = Modifier.fillMaxWidth(),
+            contentScale = ContentScale.FillWidth
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.6.dp, brush, RoundedCornerShape(22.dp))
+        )
+    }
+}
+
+/** The same light, as a thin line under a title. */
+@Composable
+private fun TravelLine(modifier: Modifier = Modifier) {
+    val travel = rememberInfiniteTransition(label = "line")
+    val phase by travel.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        label = "linePhase"
+    )
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .clip(RoundedCornerShape(2.dp))
+    ) {
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val start = Offset((phase * 2.2f - 0.6f) * widthPx, 0f)
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Violet.copy(alpha = 0.10f),
+                            Violet,
+                            Blue.copy(alpha = 0.7f),
+                            Violet.copy(alpha = 0.10f)
+                        ),
+                        start = start,
+                        end = Offset(start.x + widthPx * 0.45f, 0f)
+                    )
+                )
+        )
+    }
+}
+
 @Composable
 private fun HomeScreen(
     url: String,
@@ -1397,19 +1502,7 @@ private fun HomeScreen(
             .padding(horizontal = 18.dp)
     ) {
         Spacer(Modifier.height(14.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .border(1.dp, Violet.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
-        ) {
-            Image(
-                painter = androidx.compose.ui.res.painterResource(id = R.drawable.hero_logo),
-                contentDescription = "Badran Downloader",
-                modifier = Modifier.fillMaxWidth(),
-                contentScale = ContentScale.FillWidth
-            )
-        }
+        HeroBanner()
 
         Spacer(Modifier.height(18.dp))
 
@@ -2128,6 +2221,8 @@ private fun DownloadsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Spacer(Modifier.height(4.dp))
+                TravelLine(Modifier.width(120.dp))
                 Spacer(Modifier.height(2.dp))
                 Text(
                     finished.size.toString() + " " + Lang.t("saved", "محفوظ") +

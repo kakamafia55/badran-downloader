@@ -80,6 +80,7 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
     fun add(url: String, video: Boolean, w: Int, h: Int) {
         val clean = url.trim()
         if (clean.isBlank() || clean.startsWith("data:")) return
+        if (isChrome(clean)) return
         if (captured.size > 120) return
         val path = clean.substringBefore('?')
         if (captured.any { it.url.substringBefore('?') == path }) return
@@ -365,6 +366,7 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
     fun add(u: String, video: Boolean, w: Int, h: Int) {
         val clean = u.trim()
         if (clean.isBlank() || clean.startsWith("data:")) return
+        if (isChrome(clean)) return
         val path = clean.substringBefore('?')
         if (captured.any { it.url.substringBefore('?') == path }) return
         captured.add(Captured(clean, video, w, h))
@@ -429,15 +431,60 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
  * raw HTML carries nothing; the drawn page always carries the image or the video element.
  */
 private const val CAPTURE_JS = "(function(){var out=[];try{" +
-    "document.querySelectorAll('meta[property=\"og:image\"],meta[property=\"og:video\"]').forEach(function(m){" +
-    "if(m.content)out.push({u:m.content,t:m.getAttribute('property')==='og:video'?'video':'image',w:0,h:0});});" +
-    "document.querySelectorAll('img').forEach(function(i){" +
-    "var s=i.currentSrc||i.src;if(s)out.push({u:s,t:'image',w:i.naturalWidth||i.width||0,h:i.naturalHeight||i.height||0});});" +
-    "document.querySelectorAll('video').forEach(function(v){" +
-    "var s=v.currentSrc||v.src;if(s)out.push({u:s,t:'video',w:v.videoWidth||0,h:v.videoHeight||0});});" +
-    "document.querySelectorAll('video source').forEach(function(s){" +
-    "if(s.src)out.push({u:s.src,t:'video',w:0,h:0});});" +
+    "var root=null;" +
+    "var sels=['article','div[role=\\\"dialog\\\"]','main'];" +
+    "for(var i=0;i<sels.length;i++){var n=document.querySelector(sels[i]);" +
+    "if(n&&n.querySelectorAll('img').length>0){root=n;break;}}" +
+    "if(!root)root=document.body;" +
+    "function bad(u,w,h,alt){if(!u)return true;if(u.indexOf('data:')===0)return true;" +
+    "if(w&&w<400)return true;if(h&&h<400)return true;" +
+    "var s=(u+' '+(alt||'')).toLowerCase();" +
+    "if(/avatar|profile|s150x150|s320x320|s640x640|emoji|rsrc\\.php|static\\.cdninstagram/.test(s))return true;" +
+    "return false;}" +
+    "function best(i){var set=i.getAttribute('srcset');" +
+    "if(set){var parts=set.split(',');var top=null;var tw=0;" +
+    "for(var k=0;k<parts.length;k++){var p=parts[k].trim().split(' ');" +
+    "var w=parseInt((p[1]||'0').replace('w',''))||0;if(w>tw){tw=w;top=p[0];}}" +
+    "if(top)return top;}" +
+    "return i.currentSrc||i.src;}" +
+    "root.querySelectorAll('img').forEach(function(i){" +
+    "var s=best(i);var w=i.naturalWidth||i.width||0;var h=i.naturalHeight||i.height||0;" +
+    "if(!bad(s,w,h,i.getAttribute('alt')))out.push({u:s,t:'image',w:w,h:h});});" +
+    "root.querySelectorAll('video').forEach(function(v){" +
+    "var s=v.currentSrc||v.src;if(!bad(s,v.videoWidth||0,v.videoHeight||0,''))" +
+    "out.push({u:s,t:'video',w:v.videoWidth||0,h:v.videoHeight||0});});" +
+    "root.querySelectorAll('video source').forEach(function(v){" +
+    "if(!bad(v.src,0,0,''))out.push({u:v.src,t:'video',w:0,h:0});});" +
     "}catch(e){}return JSON.stringify(out);})()"
+
+/** Page furniture: avatars, icons and the tiny renditions a page also ships. */
+fun isChrome(url: String): Boolean {
+    val u = url.lowercase()
+    return u.contains("s150x150") || u.contains("s320x320") || u.contains("s640x640") ||
+        u.contains("profile_pic") || u.contains("rsrc.php") || u.contains("/static/") ||
+        u.contains("avatar") || u.contains("emoji")
+}
+
+/** Writes one address to a file, so it can go through the same save path as a video. */
+fun grabToFile(url: String, target: java.io.File, referer: String = "https://www.instagram.com/"): Boolean {
+    var conn: HttpURLConnection? = null
+    return try {
+        conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", Links.UA_DESKTOP)
+            setRequestProperty("Referer", referer)
+        }
+        if (conn.responseCode !in 200..299) return false
+        conn.inputStream.use { input -> target.outputStream().use { out -> input.copyTo(out) } }
+        target.length() > 0
+    } catch (t: Throwable) {
+        false
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
 
 /** The address knows its own format; the query string does not. */
 private fun extensionOf(url: String, video: Boolean): String {

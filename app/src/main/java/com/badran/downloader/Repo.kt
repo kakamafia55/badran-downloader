@@ -59,6 +59,38 @@ object Repo {
 
     fun isYouTube(url: String) = platformOf(url) == "YouTube"
 
+    /** A file that is already on disk (a saved photo) still belongs in the downloads list. */
+    fun recordSaved(
+        ctx: Context,
+        url: String,
+        title: String,
+        thumb: String?,
+        platform: String,
+        sizeBytes: Long,
+        savedTo: String?,
+        contentUri: String?
+    ) {
+        val item = DownloadItem(
+            id = UUID.randomUUID().toString(),
+            url = url,
+            title = title,
+            thumb = thumb,
+            platform = platform,
+            quality = "Photo",
+            audioOnly = false,
+            formatId = null,
+            status = DStatus.DONE,
+            progress = 100f,
+            path = savedTo,
+            sizeBytes = sizeBytes,
+            savedTo = savedTo,
+            contentUri = contentUri
+        )
+        _items.value = listOf(item) + _items.value
+        save()
+        DownloadService.notifyProgress(_items.value, 0)
+    }
+
     fun enqueue(ctx: Context, info: MediaInfo, format: MediaFormat?, audioOnly: Boolean, quality: String) {
         val item = DownloadItem(
             id = UUID.randomUUID().toString(),

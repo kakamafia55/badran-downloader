@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.35"
+    const val VERSION = "1.3.36"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.36" -> listOf(
+            "Only the post's own photos are collected now: the app reads inside the post itself, ignores avatars, icons and small renditions, and takes the sharpest version of each image." to
+                "بقت صور المنشور نفسه بس: التطبيق بيقرا جوه المنشور، وبيتجاهل الأفاتار والأيقونات والنسخ الصغيرة، وبياخد أعلى جودة لكل صورة.",
+            "Every photo you save now shows up in Recent and in Downloads, with its thumbnail, size and source, like any video." to
+                "كل صورة بتحفظها بقت تظهر في Recent وفي التحميلات، بصورتها المصغرة وحجمها ومصدرها، زي أي فيديو.",
+            "A violet light now travels around the name on the home screen, and a thin one runs under Downloads." to
+                "بقى في ضوء بنفسجي بيلف حوالين الاسم في الرئيسية، وخط رفيع بيجري تحت Downloads."
+        )
         version == "1.3.35" -> listOf(
             "Instagram and Facebook posts now open inside the app: the photos appear right under the fetch box, you tick the ones you want, and one button downloads them." to
                 "منشورات انستجرام وفيسبوك بقت بتفتح جوه التطبيق: الصور بتظهر تحت مربع الفيتش، تعلّم على اللي عايزه، وزرار واحد بينزلهم.",
