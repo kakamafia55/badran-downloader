@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil.compose.AsyncImage
 import com.badran.downloader.ui.BadranTheme
 import com.badran.downloader.ui.BrandBrush
@@ -138,6 +139,12 @@ class MainActivity : FragmentActivity() {
     private var backgroundedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // One system-owned splash: it holds until the first screen is composed, then fades out.
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { !firstFrameReady }
+        splash.setOnExitAnimationListener { view ->
+            view.view.animate().alpha(0f).setDuration(200L).withEndAction { view.remove() }.start()
+        }
         super.onCreate(savedInstanceState)
         BadranAppHolder.ctx = applicationContext
         DownloadService.ensureChannel(this)
@@ -195,6 +202,10 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val PASTE_LINK = "com.badran.downloader.PASTE_LINK"
+
+        /** Flipped by the first composition, so the splash leaves when the app is actually drawn. */
+        @Volatile
+        internal var firstFrameReady = false
 
         /** Survives a rotation or a theme change, so turning the phone doesn't re-ask for a fingerprint. */
         @Volatile
@@ -533,6 +544,7 @@ private fun formatSize(bytes: Long?): String {
 
 @Composable
 private fun AppRoot(initialUrl: String?) {
+    LaunchedEffect(Unit) { MainActivity.firstFrameReady = true }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by Repo.items.collectAsState()

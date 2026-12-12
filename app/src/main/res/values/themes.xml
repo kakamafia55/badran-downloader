@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Badran" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:windowBackground">@color/brand_ink</item>
         <item name="android:statusBarColor">#06070D</item>
         <item name="android:navigationBarColor">#06070D</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -9,5 +9,12 @@
 
     <style name="Theme.Badran.App" parent="Theme.Badran">
         <item name="android:windowBackground">@color/brand_ink</item>
+    </style>
+
+    <!-- One splash, owned by the system: the mark on the brand colour, then a fade to the app. -->
+    <style name="Theme.Badran.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_ink</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Badran</item>
     </style>
 </resources>

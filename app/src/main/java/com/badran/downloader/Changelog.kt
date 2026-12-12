@@ -2,14 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.27"
+    const val VERSION = "1.3.28"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.27" -> listOf(
+        version == "1.3.28" -> listOf(
+            "One clean launch screen: the system splash holds until the app is drawn, then fades out. A link found on one platform can no longer resolve to a different one." to
+                "شاشة بداية واحدة نضيفة: سبلاش النظام بيفضل لحد ما التطبيق يظهر وبعدها بيعمل fade. ولينك من منصة مش بيتحول لمنصة تانية.",
             "The home banner is bigger and brighter, on a soft violet gradient instead of flat black." to
                 "البانر في الرئيسية بقى أكبر وأوضح، على تدرّج بنفسجي هادي بدل الأسود المسطح.",
             "If a share link can't be resolved, the app now hands the original link to the engine instead of stopping, and the sign-in screen says clearly whether the session was saved." to
