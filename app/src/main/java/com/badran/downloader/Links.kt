@@ -71,9 +71,10 @@ object Links {
             return Resolution(followed)
         }
         val scan = scanPage(followed, cookie, timeoutMs)
-        if (scan.first != null) {
-            log?.invoke("resolved by page scan -> " + scan.first)
-            return Resolution(scan.first)
+        val found = scan.first
+        if (found != null) {
+            log?.invoke("resolved by page scan -> " + found)
+            return Resolution(found)
         }
         log?.invoke("page scan found nothing (loginWall=" + scan.second + ")")
         return Resolution(followed, scan.second)
