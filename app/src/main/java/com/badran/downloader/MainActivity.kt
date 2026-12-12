@@ -50,6 +50,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -128,6 +130,7 @@ import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
 import com.badran.downloader.ui.Violet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -675,6 +678,47 @@ private fun AppRoot(initialUrl: String?) {
     var errorDetail by remember { mutableStateOf<String?>(null) }
     var showErrorDetail by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<DownloadItem?>(null) }
+    var collectUrl by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<Captured>>(emptyList()) }
+    var collecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var grabMessage by remember { mutableStateOf<String?>(null) }
+
+    fun startCollect(link: String) {
+        collectUrl = link
+        found = emptyList()
+        picked = emptySet()
+        grabMessage = null
+        collecting = true
+        scope.launch {
+            delay(24000)
+            if (collecting && found.isEmpty()) {
+                collecting = false
+                collectUrl = null
+                error = "Couldn't get the photos from this link."
+            }
+        }
+    }
+
+    fun downloadPicked() {
+        val chosen = found.filter { picked.contains(it.url) }
+        if (chosen.isEmpty()) return
+        grabMessage = Lang.t("Saving…", "بيتحفظ…")
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                var saved = 0
+                chosen.forEachIndexed { i, item ->
+                    if (saveItemQuiet(ctx, item, i + 1)) saved++
+                }
+                saved
+            }
+            grabMessage = Lang.t(
+                "Saved " + ok + " of " + chosen.size + " to your gallery.",
+                "اتحفظ " + ok + " من " + chosen.size + " في المعرض."
+            )
+            picked = emptySet()
+        }
+    }
 
     fun probe(target: String) {
         val link = firstUrl(target)
@@ -722,9 +766,18 @@ private fun AppRoot(initialUrl: String?) {
             }
             engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
             result.onFailure {
-                error = it.message ?: "Couldn't read this link"
-                errorDetail = (it as? EngineError)?.detail
-                showErrorDetail = false
+                val platform = Repo.platformOf(link)
+                if (platform == "Instagram" || platform == "Facebook") {
+                    // No page is put in front of the user: the post is read off screen and
+                    // its photos appear under the fetch box.
+                    error = null
+                    errorDetail = null
+                    startCollect(link)
+                } else {
+                    error = it.message ?: "Couldn't read this link"
+                    errorDetail = (it as? EngineError)?.detail
+                    showErrorDetail = false
+                }
             }
         }
     }
@@ -893,17 +946,14 @@ private fun AppRoot(initialUrl: String?) {
                         loading = loading,
                         error = error,
                         onProbe = { if (!downloadMany(url)) probe(url) },
-                        onOpenStory = {
-                            val platform = Repo.platformOf(url)
-                            if (platform == "Instagram" || platform == "Facebook") {
-                                runCatching {
-                                    ctx.startActivity(
-                                        Intent(ctx, StoryActivity::class.java)
-                                            .putExtra(StoryActivity.EXTRA_URL, url)
-                                    )
-                                }
-                            }
+                        collecting = collecting,
+                        found = found,
+                        picked = picked,
+                        onTogglePick = { link ->
+                            picked = if (picked.contains(link)) picked - link else picked + link
                         },
+                        onDownloadPicked = { downloadPicked() },
+                        grabMessage = grabMessage,
                         onPaste = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -1041,6 +1091,17 @@ private fun AppRoot(initialUrl: String?) {
                         }
                     )
                 }
+            }
+
+            val collectorUrl = collectUrl
+            if (collectorUrl != null) {
+                HiddenCollector(
+                    url = collectorUrl,
+                    onUpdate = { list ->
+                        found = list
+                        if (list.isNotEmpty() && collecting) collecting = false
+                    }
+                )
             }
 
             val currentInfo = info
@@ -1322,7 +1383,12 @@ private fun HomeScreen(
     batchInfo: String?,
     engineVersion: String,
     onPlay: (DownloadItem) -> Unit,
-    onOpenStory: (() -> Unit)? = null
+    collecting: Boolean = false,
+    found: List<Captured> = emptyList(),
+    picked: Set<String> = emptySet(),
+    onTogglePick: (String) -> Unit = {},
+    onDownloadPicked: () -> Unit = {},
+    grabMessage: String? = null
 ) {
     Column(
         Modifier
@@ -1442,6 +1508,113 @@ private fun HomeScreen(
             Text(batch, color = Violet, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
 
+        if (collecting) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    color = Violet,
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    Lang.t("Getting the photos…", "بجيب الصور…"),
+                    color = TextMuted,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        if (found.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                Lang.t(
+                    found.size.toString() + " found · " + picked.size + " selected",
+                    found.size.toString() + " موجودة · اخترت " + picked.size
+                ),
+                color = Violet,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(6.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(232.dp)
+            ) {
+                items(found.size) { i ->
+                    val item = found[i]
+                    val isPicked = picked.contains(item.url)
+                    Box(
+                        Modifier
+                            .padding(3.dp)
+                            .height(104.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .then(
+                                if (isPicked) Modifier.border(2.dp, Violet, RoundedCornerShape(12.dp))
+                                else Modifier
+                            )
+                            .clickable { onTogglePick(item.url) }
+                    ) {
+                        AsyncImage(
+                            model = item.url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (item.video) {
+                            Text(
+                                "▶",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                        if (isPicked) {
+                            Text(
+                                "✓",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(2.dp)
+                                    .background(Violet, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onDownloadPicked,
+                enabled = picked.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    Lang.t(
+                        "Download selected (" + picked.size + ")",
+                        "تحميل المختار (" + picked.size + ")"
+                    ),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
+        val grab = grabMessage
+        if (grab != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(grab, color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+
         Spacer(Modifier.height(6.dp))
         TextButton(onClick = onOpenBrowser, modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -1478,24 +1651,7 @@ private fun HomeScreen(
                     Text("Can't download this link", color = Color(0xFFFF9AAE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(error ?: "", color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
-                    if (onOpenStory != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            onClick = onOpenStory,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                        ) {
-                            Text(
-                                Lang.t(
-                                    "Open it in the app",
-                                    "افتح المنشور جوه التطبيق"
-                                ),
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
+
                     if (errorDetail != null) {
                         Spacer(Modifier.height(2.dp))
                         TextButton(onClick = onToggleDetails) {

@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.34"
+    const val VERSION = "1.3.35"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.35" -> listOf(
+            "Instagram and Facebook posts now open inside the app: the photos appear right under the fetch box, you tick the ones you want, and one button downloads them." to
+                "منشورات انستجرام وفيسبوك بقت بتفتح جوه التطبيق: الصور بتظهر تحت مربع الفيتش، تعلّم على اللي عايزه، وزرار واحد بينزلهم.",
+            "No platform page is shown and nothing to tap: the app reads the post off screen, then shows you the result." to
+                "مفيش صفحة منصة بتظهر ومفيش خطوة زيادة: التطبيق بيقرا المنشور من غير ما يعرضه وبعدين بيوريك النتيجة.",
+            "Tick more than one photo and download them together, or pick a video the same way." to
+                "تقدر تعلّم على أكتر من صورة وتنزلهم مع بعض، أو تختار فيديو بنفس الطريقة."
+        )
         version == "1.3.34" -> listOf(
             "Every photo and video the page carries now shows as a thumbnail. Tap the one you want, then SAVE - or SAVE ALL for the whole post." to
                 "كل صورة وفيديو في الصفحة بقت بتظهر كصورة صغيرة. دوس على اللي عايزه وبعدين حفظ، أو حفظ الكل للمنشور كله.",

@@ -109,7 +109,7 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
             val result = withContext(Dispatchers.IO) {
                 var ok = 0
                 items.forEachIndexed { i, item ->
-                    if (saveQuiet(ctx, item, i + 1)) ok++
+                    if (saveItemQuiet(ctx, item, i + 1)) ok++
                 }
                 ok
             }
@@ -353,6 +353,78 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
 }
 
 /**
+ * Collects what a platform page draws without showing it: the page runs off screen, the app
+ * reads the items it rendered, and the home screen shows them. Nothing is opened in front of
+ * the user, and the page is closed as soon as the items arrive.
+ */
+@Composable
+fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
+    val captured = remember(url) { mutableStateListOf<Captured>() }
+    val web = remember(url) { mutableStateOf<WebView?>(null) }
+
+    fun add(u: String, video: Boolean, w: Int, h: Int) {
+        val clean = u.trim()
+        if (clean.isBlank() || clean.startsWith("data:")) return
+        val path = clean.substringBefore('?')
+        if (captured.any { it.url.substringBefore('?') == path }) return
+        captured.add(Captured(clean, video, w, h))
+        onUpdate(captured.toList())
+    }
+
+    LaunchedEffect(url) {
+        repeat(25) {
+            delay(1000)
+            val view = web.value ?: return@repeat
+            runCatching {
+                view.evaluateJavascript(CAPTURE_JS) { raw ->
+                    runCatching {
+                        val text = JSONTokener(raw ?: "").nextValue() as? String ?: return@runCatching
+                        val arr = JSONTokener(text).nextValue() as? JSONArray ?: return@runCatching
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val u = o.optString("u")
+                            if (u.isBlank()) continue
+                            add(u, o.optString("t") == "video", o.optInt("w"), o.optInt("h"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AndroidView(
+        modifier = Modifier.size(1.dp),
+        factory = { context: Context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.setSupportMultipleWindows(false)
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        runCatching {
+                            val u = request?.url?.toString() ?: return@runCatching
+                            if (isVideo(u)) add(u, true, 0, 0)
+                            else if (isImage(u)) add(u, false, 0, 0)
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+                }
+                web.value = this
+                loadUrl(url)
+            }
+        }
+    )
+}
+
+/**
  * Reads what the page actually rendered. Instagram draws its posts with JavaScript, so the
  * raw HTML carries nothing; the drawn page always carries the image or the video element.
  */
@@ -387,8 +459,8 @@ private fun isImage(url: String): Boolean {
     return u.contains(".jpg") || u.contains(".jpeg") || u.contains(".webp") || u.contains("/o1/r/")
 }
 
-/** Saves one item without touching the screen, so a whole carousel can be written in turn. */
-private fun saveQuiet(ctx: Context, item: Captured, index: Int): Boolean {
+/** Saves one item without touching the screen, so a whole post can be written in turn. */
+fun saveItemQuiet(ctx: Context, item: Captured, index: Int): Boolean {
     val name = "badran_story_" + System.currentTimeMillis() + "_" + index + "." +
         extensionOf(item.url, item.video)
     var conn: HttpURLConnection? = null
