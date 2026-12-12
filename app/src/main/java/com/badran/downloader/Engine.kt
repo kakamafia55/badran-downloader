@@ -23,13 +23,18 @@ data class MediaInfo(
     val thumbnail: String?,
     val durationSec: Int,
     val videoFormats: List<MediaFormat>,
-    val audioFormats: List<MediaFormat>
+    val audioFormats: List<MediaFormat>,
+    /** Set when the post is a photo: the largest still image the page offers. */
+    val imageUrl: String? = null
 )
 
 /** A failure with a short human sentence for the screen and the raw log kept for "Details". */
 class EngineError(val friendly: String, val detail: String) : Exception(friendly)
 
 object Engine {
+
+    /** The one format a photo post offers. The rest of the app treats it like any other. */
+    const val PHOTO = "photo"
 
     @Volatile
     private var engineReady = false
@@ -149,6 +154,28 @@ object Engine {
                 )
             }
         }
+        // A photo post has no video formats at all: that is not a failure, it is a still image.
+        val photo = lastRaw.contains("no video formats", ignoreCase = true) ||
+            lastRaw.contains("no formats", ignoreCase = true)
+        if (photo) {
+            val still = Images.find(target, cookie) ?: Images.find(url, cookie)
+            if (still != null) {
+                runCatching {
+                    Diag.write(AppHolder(), "LINK", "photo fallback -> " + still.take(140))
+                }
+                return MediaInfo(
+                    url = url,
+                    title = "Photo",
+                    uploader = "",
+                    thumbnail = still,
+                    durationSec = 0,
+                    videoFormats = listOf(MediaFormat(PHOTO, "Photo", "jpg", null, "image", false)),
+                    audioFormats = emptyList(),
+                    imageUrl = still
+                )
+            }
+        }
+
         val loginWall = resolution.loginWall
         throw EngineError(
             friendlyMessage(lastRaw, Repo.platformOf(url)) +
@@ -255,6 +282,25 @@ object Engine {
         )
         runCatching {
             if (target != url) Diag.write(BadranAppHolder.ctx, "LINK", "resolved " + url + " -> " + target)
+        }
+
+        if (formatId == PHOTO) {
+            val photoCookie = downloadCookieHost?.let { Cookies.cookieHeader(BadranAppHolder.ctx, it) }
+            val imageUrl = Images.find(target, photoCookie) ?: Images.find(url, photoCookie)
+                ?: throw EngineError(
+                    "This post has no video, and the photo couldn't be read. Try the link again.",
+                    "photo fallback found nothing for " + target
+                )
+            val out = File(outDir, "badran_photo_" + System.currentTimeMillis() + ".jpg")
+            if (!Images.download(imageUrl, out)) {
+                throw EngineError(
+                    "The photo link expired before it could be saved. Try again.",
+                    "photo download failed: " + imageUrl.take(160)
+                )
+            }
+            runCatching { Diag.write(BadranAppHolder.ctx, "LINK", "photo saved " + out.name) }
+            onProgress(100f, 0)
+            return out
         }
 
         runCatching {

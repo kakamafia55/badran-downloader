@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.30"
+    const val VERSION = "1.3.31"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.31" -> listOf(
+            "Photo posts now download: when a link has no video, the app takes the largest image the page offers, saves it to the gallery and shows it in your downloads like anything else." to
+                "منشورات الصور بقت بتتحمل: لو اللينك مفيش فيه فيديو، التطبيق بياخد أكبر صورة في الصفحة ويحفظها في المعرض وتظهر في التحميلات زي أي حاجة تانية.",
+            "A photo no longer reads as an error. The card says Photo and the download works the same way." to
+                "الصورة مبقتش تظهر كخطأ. الكارت بيقول Photo والتحميل بيشتغل بنفس الطريقة."
+        )
         version == "1.3.30" -> listOf(
             "Signing out now deletes the saved session file and the browser copy of it, and a session that is no longer valid is removed when the app starts." to
                 "تسجيل الخروج بقى بيمسح ملف الجلسة ونسخة المتصفح كمان، وأي جلسة باطلة بتتمسح أول ما التطبيق يفتح.",
