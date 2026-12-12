@@ -303,6 +303,21 @@ object Engine {
     data class PlaylistEntry(val url: String, val title: String, val seconds: Int)
 
     /**
+     * Flat listings hand back a bare video id in "url" on YouTube. Turning it into a real
+     * address here is what makes the download step work for playlists and search results.
+     */
+    private fun entryLink(e: JSONObject): String {
+        val id = e.optString("id")
+        val raw = e.optString("url").ifBlank { id }
+        if (raw.isBlank()) return ""
+        return when {
+            raw.startsWith("http") -> raw
+            raw.startsWith("www.youtube.com") -> "https://" + raw
+            else -> "https://www.youtube.com/watch?v=" + raw
+        }
+    }
+
+    /**
      * Lists what a playlist holds without downloading anything: flat-playlist answers in
      * seconds even for hundreds of videos, because it never resolves a single format.
      */
@@ -328,10 +343,7 @@ object Engine {
         val out = mutableListOf<PlaylistEntry>()
         for (i in 0 until entries.length()) {
             val e = entries.optJSONObject(i) ?: continue
-            val id = e.optString("id")
-            val link = e.optString("url").ifBlank {
-                if (id.isBlank()) "" else "https://www.youtube.com/watch?v=" + id
-            }
+            val link = entryLink(e)
             if (link.isBlank()) continue
             out.add(
                 PlaylistEntry(
@@ -353,7 +365,14 @@ object Engine {
      */
     fun search(query: String, limit: Int = 12): List<PlaylistEntry> {
         runCatching { ensureReady(BadranAppHolder.ctx) }
-        val request = YoutubeDLRequest("ytsearch" + limit + ":" + query)
+        // The engine's argument channel is ASCII, so an Arabic query typed here would reach
+        // it as "?" and match nothing. The words travel inside a percent-encoded search URL.
+        val encoded = runCatching {
+            java.net.URLEncoder.encode(query, "UTF-8")
+        }.getOrDefault(query)
+        val target = "https://www.youtube.com/results?search_query=" + encoded
+        runCatching { Diag.write(BadranAppHolder.ctx, "SEARCH", "q=" + query + " -> " + target) }
+        val request = YoutubeDLRequest(target)
         request.addOption("--flat-playlist")
         request.addOption("--no-warnings")
         request.addOption("-J")
@@ -372,10 +391,7 @@ object Engine {
         val out = mutableListOf<PlaylistEntry>()
         for (i in 0 until entries.length()) {
             val e = entries.optJSONObject(i) ?: continue
-            val id = e.optString("id")
-            val link = e.optString("url").ifBlank {
-                if (id.isBlank()) "" else "https://www.youtube.com/watch?v=" + id
-            }
+            val link = entryLink(e)
             if (link.isBlank()) continue
             out.add(
                 PlaylistEntry(

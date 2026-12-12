@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.3"
+    const val VERSION = "1.5.4"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.4" -> listOf(
+            "The stray NUMBERS label is gone from the Stats screen, and the duplicate STORAGE and STATUSES labels that sat above their own titles are gone too." to
+                "اتشالت كلمة NUMBERS الزيادة من شاشة الإحصائيات، وكمان STORAGE و STATUSES اللي كانوا مكررين فوق عناوينهم.",
+            "Search works with Arabic now: the words reach the engine in a form it can read, so a name in Arabic finds that name instead of unrelated videos." to
+                "البحث بقى شغال بالعربي: الكلام بيوصل للمحرك بشكل صحيح، فالاسم بالعربي بيلاقي الاسم بدل فيديوهات ملهاش علاقة.",
+            "A playlist or a search result now downloads from its own address instead of a bare video id." to
+                "أي فيديو من قائمة تشغيل أو من نتايج البحث بقى بيتحمّل من عنوانه الصح بدل رقم الفيديو لوحده."
+        )
         version == "1.5.3" -> listOf(
             "File counts read correctly now: 1 file, 2 files, 9 files - not \"1 files\"." to
                 "عدد الملفات بقى مظبوط: ملف واحد، ملفين، 9 ملفات - مش \"1 files\".",

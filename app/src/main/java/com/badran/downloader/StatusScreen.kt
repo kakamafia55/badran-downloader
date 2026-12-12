@@ -104,13 +104,6 @@ fun StatusScreen(onBack: () -> Unit) {
                 Text(if (Lang.isArabic) "رجوع" else "< Back", color = TextMuted, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                Lang.t("STATUSES", "الحالات"),
-                color = TextMuted,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
         }
         Spacer(Modifier.height(6.dp))
         Text(

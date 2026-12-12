@@ -113,13 +113,6 @@ fun StatsScreen(items: List<DownloadItem>, onBack: () -> Unit) {
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                Lang.t("NUMBERS", "الأرقام"),
-                color = TextMuted,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
