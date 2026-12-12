@@ -1942,6 +1942,7 @@ private fun PlatformIcon(platform: String, selected: Boolean, onClick: () -> Uni
                 else -> {
                     val k = side * 0.58f / 24f
                     val pad = (side - 24f * k) / 2f
+                    val shift = 0.7.dp.toPx()
                     val note = PathParser().parsePathString(TT_PATH).toPath()
                     withTransform({
                         translate(pad, pad)
@@ -1950,7 +1951,7 @@ private fun PlatformIcon(platform: String, selected: Boolean, onClick: () -> Uni
                         drawPath(note, Color(0xFF25F4EE).copy(alpha = 0.85f))
                     }
                     withTransform({
-                        translate(pad - 0.6.dp.toPx(), pad + 0.6.dp.toPx())
+                        translate(pad - shift, pad + shift)
                         scale(k, k, Offset.Zero)
                     }) {
                         drawPath(note, Color(0xFFFE2C55).copy(alpha = 0.85f))
