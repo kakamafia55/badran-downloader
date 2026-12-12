@@ -814,14 +814,11 @@ private fun AppRoot(initialUrl: String?) {
                 return@launch
             }
             result.onSuccess { found ->
-                if (Repo.isYouTube(link)) {
-                    error = "YouTube doesn't allow other apps to download its videos. Open it in YouTube instead."
-                } else {
-                    info = found
-                    selected = found.videoFormats.firstOrNull()
-                    audioOnly = false
-                    probeCache[link] = System.currentTimeMillis() to found
-                }
+                // YouTube is handled like every other platform now: no special refusal.
+                info = found
+                selected = found.videoFormats.firstOrNull()
+                audioOnly = false
+                probeCache[link] = System.currentTimeMillis() to found
             }
             engineVersion = withContext(Dispatchers.IO) { Engine.engineVersion() }
             result.onFailure {
@@ -2804,8 +2801,7 @@ private fun SettingsScreen(
 
         Spacer(Modifier.height(18.dp))
         Text(
-            "YouTube doesn't allow other apps to download its videos, so YouTube links open in YouTube. " +
-                "Public content only - private accounts and logins are never bypassed.",
+            "Public content only - private accounts and logins are never bypassed.",
             color = TextMuted,
             fontSize = 10.5.sp,
             lineHeight = 16.sp

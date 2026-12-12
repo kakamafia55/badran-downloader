@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.4.0"
+    const val VERSION = "1.4.1"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.4.1" -> listOf(
+            "YouTube works like every other platform again: the old refusal is gone, and a link downloads normally." to
+                "يوتيوب رجع زي أي منصة تانية: رسالة الرفض القديمة اتشالت، واللينك بينزل عادي.",
+            "If YouTube asks for verification, the app says so plainly instead of blaming the platform." to
+                "لو يوتيوب طلب تحقق، التطبيق بيقول ده بصراحة بدل ما يلوم المنصة."
+        )
         version == "1.4.0" -> listOf(
             "Pick the quality before downloading: 1080p, 720p, 480p or MP3 only." to
                 "اختار الجودة قبل التحميل: 1080p أو 720p أو 480p أو MP3 بس.",

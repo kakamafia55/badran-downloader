@@ -59,6 +59,13 @@ object Engine {
     private fun friendlyMessage(raw: String, platform: String): String {
         val lower = raw.lowercase()
         return when {
+            platform == "YouTube" && (
+                lower.contains("not a bot") || lower.contains("sign in to confirm") ||
+                    lower.contains("too many requests") || lower.contains("http error 403") ||
+                    lower.contains("unable to extract")
+                ) ->
+                "YouTube is asking for verification right now. Try again in a few minutes."
+
             platform == "TikTok" && (
                 lower.contains("impersonate") || lower.contains("403") ||
                     lower.contains("unable to download webpage") || lower.contains("forbidden")
