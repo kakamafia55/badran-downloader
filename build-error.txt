@@ -1,6 +1,5 @@
 gradle errors:
-e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Repo.kt:155:40 Suspend function 'suspend fun delay(timeMillis: Long): Unit' should be called only from a coroutine or another suspend function.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/StoryScreen.kt:563:49 Syntax error: Property getter or setter expected.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
