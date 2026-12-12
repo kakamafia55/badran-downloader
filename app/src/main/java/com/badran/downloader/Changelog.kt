@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.5"
+    const val VERSION = "1.5.6"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.6" -> listOf(
+            "Account stories build the page from the name you type, and accept a full stories link pasted instead. A name that cannot be one is refused with a line, not opened." to
+                "ستوري الحساب بيبني الصفحة من الاسم اللي تكتبه، وبيقبل رابط ستوري كامل لو لصقته. والاسم اللي مش صالح بيترفض برسالة بدل ما يفتح صفحة.",
+            "The in-app browser no longer turns a bare word into a page: it says it is not a web address instead of showing Webpage not available." to
+                "المتصفح جوه التطبيق مبقالوش بيحوّل كلمة لوحدها لصفحة: بيقول إنها مش عنوان موقع بدل شاشة Webpage not available."
+        )
         version == "1.5.5" -> listOf(
             "Account stories now read the page the same way a photo post does: the app opens the account's stories page with your session, off screen, and lists everything it finds." to
                 "ستوري الحساب بقى بيقرا الصفحة بنفس طريقة منشور الصور: التطبيق بيفتح صفحة ستوري الحساب بجلستك، من غير ما يعرضها، وبيعرض كل اللي لقاه.",

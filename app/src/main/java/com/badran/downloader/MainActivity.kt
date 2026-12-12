@@ -244,6 +244,39 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+/**
+ * Turns what the user typed for account stories into the page to read: a bare name becomes
+ * the stories page, a full link is taken as it is. Anything else returns null so the screen
+ * can say what it wants instead of opening a page that cannot exist.
+ */
+private fun storyPage(input: String): String? {
+    val raw = input.trim()
+    if (raw.isEmpty()) return null
+    if (raw.startsWith("http://") || raw.startsWith("https://")) {
+        // A pasted profile link carries query junk (?cnvx=...) and sometimes a /stories/
+        // segment. The account name is what matters; a post or share link is kept untouched.
+        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return raw
+        val host = (uri.host ?: "").lowercase()
+        if (!host.endsWith("instagram.com")) return raw
+        val parts = (uri.path ?: "").trim('/').split('/').filter { it.isNotBlank() }
+        val name = when {
+            parts.size >= 2 && parts[0] == "stories" -> parts[1]
+            parts.size == 1 && parts[0].lowercase() !in
+                setOf("p", "reel", "reels", "share", "explore", "tv", "accounts") -> parts[0]
+            else -> ""
+        }
+        if (name.isBlank()) return raw
+        return "https://www.instagram.com/stories/" + name + "/"
+    }
+    val cleaned = raw.trimStart('@').trim()
+        .removePrefix("instagram.com/stories/")
+        .removePrefix("www.instagram.com/stories/")
+        .trimEnd('/')
+        .trimStart('@')
+    if (!cleaned.matches(Regex("[A-Za-z0-9._]{1,40}"))) return null
+    return "https://www.instagram.com/stories/" + cleaned + "/"
+}
+
 private fun firstUrl(text: String): String {
     val match = Regex("https?://\\S+").find(text)
     return match?.value ?: text.trim()
@@ -1354,10 +1387,9 @@ private fun AppRoot(initialUrl: String?) {
             onClose = { storiesOpen = false },
             onGo = { typed ->
                 storiesOpen = false
-                val user = typed.trim().trimStart('@').trim()
-                if (user.isNotBlank()) {
-                    val link = "https://www.instagram.com/stories/" + user + "/"
-                    runCatching { Diag.write(ctx, "STORY", "account=" + user + " url=" + link) }
+                val link = storyPage(typed)
+                if (link != null) {
+                    runCatching { Diag.write(ctx, "STORY", "typed=" + typed + " url=" + link) }
                     error = null
                     // The same off-screen page read that already works for photo posts.
                     startCollect(
@@ -1366,6 +1398,11 @@ private fun AppRoot(initialUrl: String?) {
                             "No stories showed up for this account. Check the name, or that the account has a story right now.",
                             "مفيش ستوري ظاهرة للحساب ده. اتأكد من الاسم، أو إن الحساب عنده ستوري دلوقتي."
                         )
+                    )
+                } else {
+                    error = Lang.t(
+                        "Type the account name only, like muhamedbaraan, or paste the full stories link.",
+                        "اكتب اسم الحساب بس، زي muhamedbaraan، أو الصق رابط الستوري كامل."
                     )
                 }
             }
@@ -3165,9 +3202,15 @@ private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack
         if (view != null && view.canGoBack()) view.goBack() else onBack()
     }
 
+    var addressNote by remember { mutableStateOf<String?>(null) }
+
     fun normalize(input: String): String {
         val t = input.trim()
-        return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://" + t
+        if (t.isEmpty()) return ""
+        if (t.startsWith("http://") || t.startsWith("https://")) return t
+        // A bare word is not a site: prefixing it with https:// produced pages like
+        // "https://name/" that can only fail, so it is refused with a line of its own.
+        return if (t.contains(".")) "https://" + t else ""
     }
 
     Column(Modifier.fillMaxSize().background(Ink)) {
@@ -3193,9 +3236,30 @@ private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack
                     unfocusedTextColor = TextMain
                 )
             )
-            TextButton(onClick = { web?.loadUrl(normalize(address)) }) {
+            TextButton(onClick = {
+                val target = normalize(address)
+                if (target.isEmpty()) {
+                    addressNote = Lang.t(
+                        "That isn't a web address. Type one like instagram.com/p/...",
+                        "ده مش عنوان موقع. اكتب عنوان زي instagram.com/p/..."
+                    )
+                } else {
+                    addressNote = null
+                    web?.loadUrl(target)
+                }
+            }) {
                 Text("Go", color = Violet, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
+        }
+
+        val note = addressNote
+        if (note != null) {
+            Text(
+                note,
+                color = Color(0xFFFF9AAE),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
 
         AndroidView(
@@ -3217,7 +3281,11 @@ private fun BrowserScreen(startUrl: String, onDownload: (String) -> Unit, onBack
                             }
                         }
                     }
-                    loadUrl(normalize(startUrl))
+                    val first = normalize(startUrl)
+                    if (first.isNotEmpty()) loadUrl(first) else addressNote = Lang.t(
+                        "That isn't a web address. Type one like instagram.com/p/...",
+                        "ده مش عنوان موقع. اكتب عنوان زي instagram.com/p/..."
+                    )
                     web = this
                 }
             }
@@ -3935,6 +4003,7 @@ private fun SearchDialog(onClose: () -> Unit, onPick: (Engine.PlaylistEntry) -> 
 @Composable
 private fun StoriesDialog(onClose: () -> Unit, onGo: (String) -> Unit) {
     var typed by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onClose) {
         Column(
             Modifier
@@ -3963,7 +4032,7 @@ private fun StoriesDialog(onClose: () -> Unit, onGo: (String) -> Unit) {
                 value = typed,
                 onValueChange = { typed = it },
                 singleLine = true,
-                placeholder = { Text("@account", color = TextMuted, fontSize = 12.sp) },
+                placeholder = { Text("@account or the stories link", color = TextMuted, fontSize = 12.sp) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -3975,6 +4044,11 @@ private fun StoriesDialog(onClose: () -> Unit, onGo: (String) -> Unit) {
                     unfocusedTextColor = TextMain
                 )
             )
+            val shownNote = note
+            if (shownNote != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(shownNote, color = Color(0xFFFF9AAE), fontSize = 10.5.sp)
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
@@ -3986,7 +4060,18 @@ private fun StoriesDialog(onClose: () -> Unit, onGo: (String) -> Unit) {
                     )
                 }
                 Button(
-                    onClick = { onGo(typed) },
+                    onClick = {
+                        val link = storyPage(typed)
+                        if (link == null) {
+                            note = Lang.t(
+                                "That isn't an account name. Type it like muhamedbaraan.",
+                                "ده مش اسم حساب. اكتبه زي muhamedbaraan."
+                            )
+                        } else {
+                            note = null
+                            onGo(typed)
+                        }
+                    },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Violet),
                     modifier = Modifier.weight(1f)
