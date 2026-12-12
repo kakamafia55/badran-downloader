@@ -2,14 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.20"
+    const val VERSION = "1.3.21"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.20" -> listOf(
+        version == "1.3.21" -> listOf(
+            "New app icon: the same mark, 10% thinner, with a cleaner notification icon and a refreshed splash." to
+                "أيقونة جديدة: نفس العلامة بس أنحف 10%، مع أيقونة إشعار أنضف وشاشة بداية محدّثة.",
             "Sharing opens a small popup right above the share button with the app icons, instead of a bottom sheet." to
                 "المشاركة بقت بوب-أب صغيرة فوق زرار الشير فيها أيقونات التطبيقات، بدل الشيت اللي تحت.",
             "Fixed: WhatsApp, Instagram, Facebook and TikTok buttons were missing from the share sheet on Android 11 and newer." to
