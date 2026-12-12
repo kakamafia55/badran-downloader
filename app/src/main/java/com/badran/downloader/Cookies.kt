@@ -86,6 +86,21 @@ object Cookies {
         return host + ": " + names.size + " cookies, signed-in=" + signedIn + ", age=" + ageHours + "h"
     }
 
+    /** Domain, name and expiry of every saved cookie - never the values. */
+    fun dump(ctx: Context, host: String): String {
+        val f = file(ctx, host)
+        if (!f.exists()) return host + ": no file"
+        val head = f.readLines().firstOrNull() ?: ""
+        val rows = f.readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .take(24)
+            .map { line ->
+                val p = line.split("\t")
+                if (p.size >= 7) p[0] + "|" + p[5] + "|exp=" + p[4] + "|secure=" + p[3] else "bad-line"
+            }
+        return host + " header=[" + head + "] " + rows.joinToString(" ; ")
+    }
+
     fun clear(ctx: Context, host: String) {
         file(ctx, host).delete()
     }

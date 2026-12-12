@@ -12,8 +12,8 @@ android {
         applicationId = "com.badran.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 45
-        versionName = "1.3.28"
+        versionCode = 46
+        versionName = "1.3.29"
     }
 
     signingConfigs {

@@ -94,11 +94,15 @@ object Engine {
 
     private fun AppHolder(): Context = BadranAppHolder.ctx
 
-    private fun cookieOption(url: String, request: YoutubeDLRequest) {
+    private fun cookieOption(url: String, request: YoutubeDLRequest): String? {
         val platform = Repo.platformOf(url)
-        val host = Cookies.hostFor(platform) ?: return
-        val path = Cookies.path(BadranAppHolder.ctx, host) ?: return
+        val host = Cookies.hostFor(platform) ?: return null
+        val path = Cookies.path(BadranAppHolder.ctx, host) ?: return null
         request.addOption("--cookies", path)
+        // Instagram ties a session to the client that created it, so the engine sends the
+        // same desktop UA the session was made with. Without it the session is refused.
+        request.addOption("--add-header", "User-Agent:" + Links.UA_DESKTOP)
+        return path
     }
 
     /** Reads what the link actually offers. Throws EngineError with a human message. */
@@ -147,7 +151,15 @@ object Engine {
     private fun probeOnce(url: String): MediaInfo {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-playlist")
-        cookieOption(url, request)
+        val probeCookies = cookieOption(url, request)
+        runCatching {
+            Diag.write(
+                AppHolder(),
+                "LINK",
+                "probe cmd cookies=" + (probeCookies ?: "NONE") +
+                    " ua=desktop url=" + url.take(120)
+            )
+        }
         if (Repo.platformOf(url) == "TikTok") {
             request.addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
         }
@@ -243,8 +255,9 @@ object Engine {
                     BadranAppHolder.ctx,
                     "COOKIES",
                     "download " + Cookies.summary(BadranAppHolder.ctx, downloadCookieHost) +
-                        " file=" + (cookiePath?.substringAfterLast('/') ?: "none") +
-                        " attached=" + (cookiePath != null)
+                        " file=" + (cookiePath ?: "none") +
+                        " attached=" + (cookiePath != null) +
+                        " :: " + Cookies.dump(BadranAppHolder.ctx, downloadCookieHost)
                 )
             }
         }

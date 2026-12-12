@@ -2,13 +2,23 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.28"
+    const val VERSION = "1.3.29"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.29" -> listOf(
+            "Instagram sign-in: the engine now sends the same browser identity the session was created with, so a saved session is accepted instead of refused." to
+                "تسجيل دخول انستجرام: المحرك بقى بيبعت نفس هوية المتصفح اللي الجلسة اتعملت بيه، فالجلسة المحفوظة بتتقبل بدل ما تترفض.",
+            "Diagnostics now shows the exact command sent to the engine, the cookie file it used, and every saved cookie's domain, name and expiry (no values)." to
+                "التشخيص بقى بيوضح الأمر اللي اتبعت للمحرك، وملف الكوكيز المستخدم، وكل كوكي بالدومين والاسم والانتهاء (من غير قيم).",
+            "The diagnostics log no longer repeats the same rejected link dozens of times." to
+                "سجل التشخيص مش هيكرر نفس اللينك المرفوض عشرات المرات.",
+            "The release tag now comes from the app version itself, so a build can never publish under the previous version's link." to
+                "وسم الإصدار بقى بيتاخد من نسخة التطبيق نفسها، فمستحيل بناء يتنشر على لينك النسخة اللي قبلها."
+        )
         version == "1.3.28" -> listOf(
             "One clean launch screen: the system splash holds until the app is drawn, then fades out. A link found on one platform can no longer resolve to a different one." to
                 "شاشة بداية واحدة نضيفة: سبلاش النظام بيفضل لحد ما التطبيق يظهر وبعدها بيعمل fade. ولينك من منصة مش بيتحول لمنصة تانية.",

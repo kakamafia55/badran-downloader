@@ -31,11 +31,14 @@ object Links {
         "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/124.0.0.0 Mobile Safari/537.36"
 
-    private const val UA_DESKTOP =
+    const val UA_DESKTOP =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/124.0.0.0 Safari/537.36"
 
     private val UA = UA_MOBILE
+
+    /** A candidate is rejected once per session, not once per 64 KB chunk. */
+    private val rejectedSeen = HashSet<String>()
 
     private val postPatterns = listOf(
         "https://www\\.instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+",
@@ -159,10 +162,12 @@ object Links {
         val sourceFamily = familyOf(hostOf(source))
         val candidateFamily = familyOf(hostOf(candidate))
         if (sourceFamily == null || candidateFamily != sourceFamily) {
-            log?.invoke(
-                "rejected " + candidate.take(90) + " (family " + candidateFamily +
-                    " vs " + sourceFamily + ")"
-            )
+            if (rejectedSeen.add(candidate.take(200))) {
+                log?.invoke(
+                    "rejected " + candidate.take(90) + " (family " + candidateFamily +
+                        " vs " + sourceFamily + ")"
+                )
+            }
             return null
         }
         return candidate
