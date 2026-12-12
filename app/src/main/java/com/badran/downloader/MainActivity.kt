@@ -12,6 +12,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -234,8 +249,22 @@ private fun sharePayload(ctx: android.content.Context, item: DownloadItem): Shar
     SharePayload(uri, mime, name)
 }.getOrNull()
 
-private fun appInstalled(ctx: android.content.Context, pkg: String): Boolean =
-    runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+/** Cached: the package manager call is IPC and the share sheet asks on every recomposition. */
+private val installedCache = java.util.Collections.synchronizedMap(HashMap<String, Boolean>())
+
+private fun appInstalled(ctx: android.content.Context, pkg: String): Boolean {
+    installedCache[pkg]?.let { return it }
+    val installed = runCatching {
+        ctx.packageManager.getPackageInfo(pkg, 0)
+        true
+    }.getOrElse { e ->
+        // Android 11+ hides packages that are not in <queries>; say which one so it can be seen.
+        Diag.write(ctx, "SHARE", "not visible: " + pkg + " (" + (e.javaClass.simpleName) + ")")
+        false
+    }
+    installedCache[pkg] = installed
+    return installed
+}
 
 private const val IG_PACKAGE = "com.instagram.android"
 private const val FB_PACKAGE = "com.facebook.katana"
@@ -324,35 +353,108 @@ private fun ShareAppButton(
     label: String,
     icon: androidx.compose.ui.graphics.ImageBitmap?,
     fallback: androidx.compose.ui.graphics.vector.ImageVector,
+    iconSize: Dp = 46.dp,
+    width: Dp = 72.dp,
     onClick: () -> Unit
 ) {
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }.padding(4.dp),
+        Modifier.width(width).clip(RoundedCornerShape(16.dp)).clickable { onClick() }.padding(3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (icon != null) {
             androidx.compose.foundation.Image(
                 bitmap = icon,
                 contentDescription = label,
-                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+                modifier = Modifier.size(iconSize).clip(CircleShape)
             )
         } else {
             Box(
-                Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(alpha = 0.08f)),
+                Modifier.size(iconSize).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(fallback, contentDescription = label, tint = TextMuted, modifier = Modifier.size(22.dp))
+                Icon(fallback, contentDescription = label, tint = TextMuted, modifier = Modifier.size(iconSize / 2))
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
             label,
-            fontSize = 9.5.sp,
+            fontSize = 9.sp,
             color = TextMuted,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
+    }
+}
+
+@Composable
+private fun StoryPill(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 9.5.sp,
+        color = Violet,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Violet.copy(alpha = 0.14f))
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+    )
+}
+
+/** A small share menu that opens right above (or below) the share button it belongs to. */
+@Composable
+private fun SharePopup(
+    anchor: androidx.compose.ui.geometry.Rect,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val density = LocalDensity.current
+    val provider = remember(anchor) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val margin = with(density) { 8.dp.roundToPx() }
+                val w = popupContentSize.width
+                val h = popupContentSize.height
+                val centre = ((anchor.left + anchor.right) / 2f).toInt()
+                var x = centre - w / 2
+                val maxX = (windowSize.width - w - margin).coerceAtLeast(margin)
+                x = x.coerceIn(margin, maxX)
+                val above = (anchor.top - h - margin).toInt()
+                val y = if (above >= margin) {
+                    above
+                } else {
+                    (anchor.bottom + margin).toInt()
+                        .coerceAtMost((windowSize.height - h - margin).coerceAtLeast(margin))
+                }
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = {
+            shown = false
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ onDismiss() }, 120L)
+        },
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(150)),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120))
+        ) {
+            content()
+        }
     }
 }
 
@@ -1645,9 +1747,10 @@ private fun DownloadCard(
     item: DownloadItem,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onShare: (() -> Unit)? = null,
+    onShare: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
+    var shareRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1716,8 +1819,9 @@ private fun DownloadCard(
                     tint = TextMuted,
                     modifier = Modifier
                         .size(30.dp)
+                        .onGloballyPositioned { shareRect = it.boundsInWindow() }
                         .clip(CircleShape)
-                        .clickable { onShare?.invoke() }
+                        .clickable { onShare?.invoke(shareRect) }
                         .padding(5.dp)
                 )
             }
@@ -1785,6 +1889,7 @@ private fun DownloadsScreen(
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var shareTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    var shareAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var storyBusy by remember { mutableStateOf<String?>(null) }
     var storyError by remember { mutableStateOf<String?>(null) }
     val storyScope = rememberCoroutineScope()
@@ -1872,7 +1977,10 @@ private fun DownloadsScreen(
                     item = item,
                     onClick = { onPlay(item) },
                     onLongClick = { sheetItem = item },
-                    onShare = if (item.status == DStatus.DONE) ({ shareTarget = item }) else null,
+                    onShare = if (item.status == DStatus.DONE) ({ r: androidx.compose.ui.geometry.Rect ->
+                        shareAnchor = r
+                        shareTarget = item
+                    }) else null,
                     onRetry = if (item.status == DStatus.FAILED) ({ onRetry(item) }) else null
                 )
             }
@@ -1963,112 +2071,126 @@ private fun DownloadsScreen(
     }
 
     val sharing = shareTarget
-    if (sharing != null) {
-        val apps = listOf(
+    val anchorRect = shareAnchor
+    if (sharing != null && anchorRect != null) {
+        val targets = listOf(
             Triple("whatsapp", "com.whatsapp", Lang.t("WhatsApp", "واتساب")),
+            Triple("tiktok", TIKTOK_PACKAGE, "TikTok"),
             Triple("instagram", IG_PACKAGE, Lang.t("Instagram", "انستجرام")),
-            Triple("facebook", FB_PACKAGE, Lang.t("Facebook", "فيسبوك")),
-            Triple("tiktok", TIKTOK_PACKAGE, "TikTok")
+            Triple("facebook", FB_PACKAGE, Lang.t("Facebook", "فيسبوك"))
         ).filter { (_, pkg, _) -> appInstalled(ctx, pkg) }
-        ModalBottomSheet(
-            onDismissRequest = { shareTarget = null },
-            sheetState = sheetState,
-            containerColor = Surface1,
-            contentColor = TextMain
-        ) {
-            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 26.dp)) {
-                Text(
-                    Lang.t("Share to", "شارك على"),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextMain
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    sharing.title,
-                    fontSize = 11.sp,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    apps.forEach { (key, pkg, label) ->
+        SharePopup(anchor = anchorRect, onDismiss = { shareTarget = null }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Surface1)
+                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    targets.forEach { (_, pkg, label) ->
                         ShareAppButton(
                             label = label,
                             icon = appIconBitmap(ctx, pkg),
-                            fallback = Icons.Filled.Share
+                            fallback = Icons.Filled.Share,
+                            iconSize = 42.dp,
+                            width = 58.dp
                         ) {
                             shareTarget = null
                             shareToPackage(ctx, sharing, pkg)
                         }
                     }
+                    Column(
+                        Modifier
+                            .width(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                shareTarget = null
+                                onShare(sharing)
+                            }
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            Lang.t("More", "المزيد"),
+                            fontSize = 8.5.sp,
+                            color = TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (!sharing.audioOnly &&
                     (appInstalled(ctx, IG_PACKAGE) || appInstalled(ctx, FB_PACKAGE))
                 ) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        Lang.t("Share as a story", "شارك كستوري"),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextMuted
-                    )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            Lang.t("Story", "ستوري"),
+                            fontSize = 9.sp,
+                            color = TextMuted,
+                            fontWeight = FontWeight.Bold
+                        )
                         if (appInstalled(ctx, IG_PACKAGE)) {
-                            ShareAppButton(
-                                label = Lang.t("Instagram", "انستجرام"),
-                                icon = appIconBitmap(ctx, IG_PACKAGE),
-                                fallback = Icons.Filled.Share
-                            ) {
-                                startStory(
-                                    sharing, IG_PACKAGE,
-                                    "com.instagram.share.ADD_TO_STORY"
-                                )
+                            StoryPill(Lang.t("Instagram", "انستجرام")) {
+                                startStory(sharing, IG_PACKAGE, "com.instagram.share.ADD_TO_STORY")
                             }
                         }
                         if (appInstalled(ctx, FB_PACKAGE)) {
-                            ShareAppButton(
-                                label = Lang.t("Facebook", "فيسبوك"),
-                                icon = appIconBitmap(ctx, FB_PACKAGE),
-                                fallback = Icons.Filled.Share
-                            ) {
-                                startStory(
-                                    sharing, FB_PACKAGE,
-                                    "com.facebook.stories.ADD_TO_STORY"
-                                )
+                            StoryPill(Lang.t("Facebook", "فيسبوك")) {
+                                startStory(sharing, FB_PACKAGE, "com.facebook.stories.ADD_TO_STORY")
                             }
                         }
                     }
                 }
                 val busy = storyBusy
                 if (busy != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(9.dp))
+                    Row(
+                        Modifier.padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                             strokeWidth = 2.dp,
                             color = Violet
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Text(busy, fontSize = 11.5.sp, color = TextMain, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(busy, fontSize = 10.sp, color = TextMain, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 val storyIssue = storyError
                 if (storyIssue != null) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(9.dp))
                     Text(
                         storyIssue,
-                        fontSize = 11.5.sp,
+                        fontSize = 10.sp,
                         color = Color(0xFFFF6B6B),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp)
                     )
-                }
-                Spacer(Modifier.height(10.dp))
-                SheetAction(Icons.Filled.Share, Lang.t("Other apps", "تطبيقات أخرى")) {
-                    shareTarget = null
-                    onShare(sharing)
                 }
             }
         }

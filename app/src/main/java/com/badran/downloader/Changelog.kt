@@ -2,14 +2,18 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.18"
+    const val VERSION = "1.3.20"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.18" -> listOf(
+        version == "1.3.20" -> listOf(
+            "Sharing opens a small popup right above the share button with the app icons, instead of a bottom sheet." to
+                "المشاركة بقت بوب-أب صغيرة فوق زرار الشير فيها أيقونات التطبيقات، بدل الشيت اللي تحت.",
+            "Fixed: WhatsApp, Instagram, Facebook and TikTok buttons were missing from the share sheet on Android 11 and newer." to
+                "إصلاح: زراير واتساب وانستجرام وفيسبوك وتيك توك كانت مش ظاهرة في شيت الشير على أندرويد 11 وأحدث.",
             "The home banner is smaller, and the copyright line now sits at the end of the home page too." to
                 "البانر بقى أصغر، وسطر الحقوق بقى في آخر الصفحة الرئيسية كمان.",
             "Coming back from the background no longer freezes: the biometric check no longer runs on the main thread." to
