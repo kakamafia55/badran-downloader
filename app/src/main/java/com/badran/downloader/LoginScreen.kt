@@ -52,6 +52,7 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
     var failed by remember { mutableStateOf(false) }
     var loadedOnce by remember { mutableStateOf(false) }
     var webRef by remember { mutableStateOf<WebView?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     // A WebView that never reports back must not leave a silent blank screen.
     LaunchedEffect(startUrl) {
@@ -86,12 +87,18 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                         host,
                         listOf(lastUrl, startUrl) + Cookies.cookieUrls(platform)
                     )
+                    val session = Cookies.signedIn(ctx, host)
                     Diag.write(
                         ctx,
                         "COOKIES",
-                        "after sign-in " + Cookies.summary(ctx, host) + " saved=" + saved
+                        "after sign-in " + Cookies.summary(ctx, host) +
+                            " saved=" + saved + " session=" + session
                     )
-                    onDone(saved)
+                    if (saved && !session) {
+                        notice = "Signed in, but $platform didn't hand over a session cookie. " +
+                            "Tap DONE once more after the feed loads."
+                    }
+                    onDone(session)
                 },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Violet),
@@ -99,6 +106,15 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
             ) {
                 Text("DONE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
             }
+        }
+        val hint = notice
+        if (hint != null) {
+            Text(
+                hint,
+                color = Color(0xFFFF9AAE),
+                fontSize = 10.5.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            )
         }
         Text(
             if (failed) "Couldn't reach $platform. Check your internet, then go back and try again."

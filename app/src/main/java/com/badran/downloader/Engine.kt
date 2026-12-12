@@ -68,7 +68,8 @@ object Engine {
                 lower.contains("forbidden") || lower.contains("login") ||
                 lower.contains("not available in your country") ->
                 if (platform == "Instagram" || platform == "Facebook" || platform == "TikTok")
-                    "This post needs you signed in. Tap Connect $platform, sign in on the platform's own page, then try again."
+                    "This post needs you signed in. Tap Connect $platform, sign in on the platform's own page, then try again. " +
+                        "If it keeps saying this, sign in again from Settings."
                 else
                     "This post needs a signed-in session. Connect the platform, then try again."
 
@@ -216,6 +217,19 @@ object Engine {
         )
         runCatching {
             if (target != url) Diag.write(BadranAppHolder.ctx, "LINK", "resolved " + url + " -> " + target)
+        }
+
+        runCatching {
+            if (downloadCookieHost != null) {
+                val cookiePath = Cookies.path(BadranAppHolder.ctx, downloadCookieHost)
+                Diag.write(
+                    BadranAppHolder.ctx,
+                    "COOKIES",
+                    "download " + Cookies.summary(BadranAppHolder.ctx, downloadCookieHost) +
+                        " file=" + (cookiePath?.substringAfterLast('/') ?: "none") +
+                        " attached=" + (cookiePath != null)
+                )
+            }
         }
 
         fun buildRequest(id: String?, audio: Boolean, progressive: Boolean): YoutubeDLRequest {

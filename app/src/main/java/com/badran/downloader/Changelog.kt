@@ -2,14 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.23"
+    const val VERSION = "1.3.24"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.23" -> listOf(
+        version == "1.3.24" -> listOf(
+            "Cookies fix: the saved Instagram/Facebook session is flushed, checked for a real session cookie, and passed to the downloader. Settings no longer says connected without one." to
+                "إصلاح الكوكيز: الجلسة بتتحفظ صح، وبتتأكد إن فيها sessionid، وبتتبعت للتحميل. والإعدادات مش هتقول متصل من غير جلسة حقيقية.",
             "The engine line is gone from the home screen, and the copyright now reads ENG-Mohamed Badran © <year>." to
                 "سطر المحرك اتشال من الرئيسية، والحقوق بقت ENG-Mohamed Badran © السنة.",
             "In-app updates fixed: GitHub redirects are followed properly and a failed download now says why." to

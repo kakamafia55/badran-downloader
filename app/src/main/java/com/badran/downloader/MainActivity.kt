@@ -570,9 +570,9 @@ private fun AppRoot(initialUrl: String?) {
             scope.launch {
                 connected = withContext(Dispatchers.IO) {
                     listOfNotNull(
-                        "Instagram".takeIf { Cookies.has(ctx, "instagram.com") },
-                        "Facebook".takeIf { Cookies.has(ctx, "facebook.com") },
-                        "TikTok".takeIf { Cookies.has(ctx, "tiktok.com") }
+                        "Instagram".takeIf { Cookies.signedIn(ctx, "instagram.com") },
+                        "Facebook".takeIf { Cookies.signedIn(ctx, "facebook.com") },
+                        "TikTok".takeIf { Cookies.signedIn(ctx, "tiktok.com") }
                     )
                 }
             }

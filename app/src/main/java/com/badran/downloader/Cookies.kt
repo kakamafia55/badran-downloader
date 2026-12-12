@@ -17,6 +17,8 @@ object Cookies {
 
     /** Collects the session from every url given, so subdomain cookies are not lost. */
     fun save(ctx: Context, host: String, urls: List<String>): Boolean {
+        // Cookies the WebView still holds in memory only reach getCookie after a flush.
+        runCatching { CookieManager.getInstance().flush() }
         val jar = LinkedHashMap<String, String>()
         val manager = CookieManager.getInstance()
         urls.distinct().forEach { url ->
@@ -102,7 +104,28 @@ object Cookies {
     /** Cookie urls worth reading after a sign-in, best first. */
     fun cookieUrls(platform: String): List<String> {
         val host = hostFor(platform) ?: return emptyList()
-        return listOf("https://www.$host/", "https://www.$host", "https://$host/")
+        val extra = when (platform) {
+            "Instagram" -> listOf("https://i.instagram.com/", "https://m.instagram.com/")
+            "Facebook" -> listOf("https://m.facebook.com/", "https://web.facebook.com/")
+            "TikTok" -> listOf("https://m.tiktok.com/")
+            else -> emptyList()
+        }
+        return listOf("https://www.$host/", "https://www.$host", "https://$host/") + extra
+    }
+
+    /**
+     * True only when the saved jar actually carries a session cookie. A file that exists but
+     * has no sessionid is what makes the app claim "connected" while yt-dlp still hits a wall.
+     */
+    fun signedIn(ctx: Context, host: String): Boolean {
+        val f = file(ctx, host)
+        if (!f.exists() || f.length() == 0L) return false
+        return runCatching {
+            f.readLines()
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .mapNotNull { it.split("\t").getOrNull(5) }
+                .any { it == "sessionid" || it == "sessionid_ss" || it == "c_user" }
+        }.getOrDefault(false)
     }
 
     fun loginUrl(platform: String): String = when (platform) {
