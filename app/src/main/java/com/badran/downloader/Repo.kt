@@ -30,6 +30,7 @@ data class DownloadItem(
     val error: String? = null,
     val savedTo: String? = null,
     val contentUri: String? = null,
+    val directUrl: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -102,7 +103,8 @@ object Repo {
             platform = platformOf(info.url),
             quality = quality,
             audioOnly = audioOnly,
-            formatId = format?.id
+            formatId = format?.id,
+            directUrl = info.previewUrl
         )
         _items.value = listOf(item) + _items.value
         ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
@@ -297,6 +299,7 @@ object Repo {
                     put("error", item.error ?: "")
                     put("savedTo", item.savedTo ?: "")
                     put("contentUri", item.contentUri ?: "")
+                    put("directUrl", item.directUrl ?: "")
                     put("createdAt", item.createdAt)
                 })
             }
@@ -331,6 +334,7 @@ object Repo {
                         error = o.optString("error").ifBlank { null },
                         savedTo = o.optString("savedTo").ifBlank { null },
                         contentUri = o.optString("contentUri").ifBlank { null },
+                        directUrl = o.optString("directUrl").ifBlank { null },
                         createdAt = o.optLong("createdAt")
                     )
                 )

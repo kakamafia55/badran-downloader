@@ -2,13 +2,29 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.4.2"
+    const val VERSION = "1.5.0"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.0" -> listOf(
+            "An account's stories: type the account name and the app lists its stories, you tick the ones you want and download them with the session you already signed in with." to
+                "ستوري حساب كامل: اكتب اسم الحساب والتطبيق يعرض ستوريه، تعلّم على اللي عايزه وتنزله بالجلسة اللي مسجل بيها دخول.",
+            "Preview before downloading: play the link inside the app and save nothing until you tap download." to
+                "معاينة قبل التحميل: شغّل اللينك جوه التطبيق ومفيش حاجة بتتحفظ غير لما تدوس تحميل.",
+            "When a link is in your clipboard, the app asks \"Download it?\" with one tap." to
+                "لما يكون في لينك في الحافظة، التطبيق يسألك \"تحمّله؟\" بدوسة واحدة.",
+            "Copy the direct download link from any finished download." to
+                "انسخ رابط التحميل المباشر من أي تحميل خلص.",
+            "Subtitles ride along when the site has them." to
+                "الترجمة/السبتايتل بتنزل مع الفيديو لو الموقع فيه.",
+            "Search YouTube from inside the app and download straight from the results." to
+                "ابحث في يوتيوب من جوه التطبيق ونزّل من النتايج على طول.",
+            "A small X inside the link box clears it in one tap, and only shows when there is something to clear." to
+                "زرار X صغير جوه خانة اللينك بيمسحها بضغطة، وبيظهر بس لما يكون في كلام يتمسح."
+        )
         version == "1.4.2" -> listOf(
             "Playlist downloads now use the quality you pick (1080p, 720p, 480p or MP3) instead of always the highest one." to
                 "تحميل قوائم التشغيل بقى بالجودة اللي تختارها (1080p أو 720p أو 480p أو MP3) بدل ما كان بينزل أعلى جودة دايمًا.",

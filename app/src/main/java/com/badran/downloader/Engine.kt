@@ -25,7 +25,9 @@ data class MediaInfo(
     val videoFormats: List<MediaFormat>,
     val audioFormats: List<MediaFormat>,
     /** Set when the post is a photo: the largest still image the page offers. */
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    /** A stream the app can play before downloading, when the site gives one. */
+    val previewUrl: String? = null
 )
 
 /** A failure with a short human sentence for the screen and the raw log kept for "Details". */
@@ -286,7 +288,16 @@ object Engine {
         val videoList = videos.values.sortedByDescending { it.label.dropLast(1).toIntOrNull() ?: 0 }
         val audioList = audios.values.sortedByDescending { it.label.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
 
-        return MediaInfo(url, title, uploader, thumb, duration, videoList, audioList)
+        return MediaInfo(
+            url = url,
+            title = title,
+            uploader = uploader,
+            thumbnail = thumb,
+            durationSec = duration,
+            videoFormats = videoList,
+            audioFormats = audioList,
+            previewUrl = directUrlOf(json)
+        )
     }
 
     data class PlaylistEntry(val url: String, val title: String, val seconds: Int)
@@ -298,6 +309,7 @@ object Engine {
     fun playlist(url: String): List<PlaylistEntry> {
         runCatching { ensureReady(BadranAppHolder.ctx) }
         val request = YoutubeDLRequest(url)
+        cookieOption(url, request)
         request.addOption("--flat-playlist")
         request.addOption("--no-warnings")
         request.addOption("-J")
@@ -333,6 +345,68 @@ object Engine {
             Diag.write(BadranAppHolder.ctx, "PLAYLIST", "entries=" + out.size + " for " + url.take(90))
         }
         return out
+    }
+
+    /**
+     * Searches YouTube itself and returns what it lists, without resolving a single format:
+     * the same flat-playlist answer the playlist screen uses.
+     */
+    fun search(query: String, limit: Int = 12): List<PlaylistEntry> {
+        runCatching { ensureReady(BadranAppHolder.ctx) }
+        val request = YoutubeDLRequest("ytsearch" + limit + ":" + query)
+        request.addOption("--flat-playlist")
+        request.addOption("--no-warnings")
+        request.addOption("-J")
+        val response = try {
+            YoutubeDL.getInstance().execute(request)
+        } catch (t: Throwable) {
+            val raw = t.message ?: "unknown error"
+            throw EngineError(friendlyMessage(raw, "YouTube"), raw)
+        }
+        val root = try {
+            JSONObject(response.out)
+        } catch (t: Throwable) {
+            throw EngineError("YouTube didn't answer the search. Try again.", response.err.ifBlank { response.out })
+        }
+        val entries = root.optJSONArray("entries") ?: return emptyList()
+        val out = mutableListOf<PlaylistEntry>()
+        for (i in 0 until entries.length()) {
+            val e = entries.optJSONObject(i) ?: continue
+            val id = e.optString("id")
+            val link = e.optString("url").ifBlank {
+                if (id.isBlank()) "" else "https://www.youtube.com/watch?v=" + id
+            }
+            if (link.isBlank()) continue
+            out.add(
+                PlaylistEntry(
+                    url = link,
+                    title = e.optString("title").ifBlank { "Video " + (i + 1) },
+                    seconds = e.optInt("duration", 0)
+                )
+            )
+        }
+        return out
+    }
+
+    /** The best direct stream address the probe found, for preview and copy-link. */
+    private fun directUrlOf(json: JSONObject): String? {
+        val top = json.optString("url")
+        if (top.isNotBlank()) return top
+        val arr = json.optJSONArray("formats") ?: return null
+        var best: String? = null
+        var bestHeight = -1
+        for (i in 0 until arr.length()) {
+            val f = arr.optJSONObject(i) ?: continue
+            val u = f.optString("url")
+            if (u.isBlank()) continue
+            if (f.optString("vcodec", "none") == "none") continue
+            val h = f.optInt("height", 0)
+            if (h >= bestHeight) {
+                bestHeight = h
+                best = u
+            }
+        }
+        return best
     }
 
     /** Downloads one item. Returns the finished file. progress is 0..100, eta in seconds. */
@@ -405,6 +479,11 @@ object Engine {
             val request = YoutubeDLRequest(base)
             request.addOption("--no-playlist")
             request.addOption("--no-mtime")
+            if (!audio) {
+                // Subtitles ride along when the site has them; nothing changes when it doesn't.
+                request.addOption("--embed-subs")
+                request.addOption("--sub-langs", "ar.*,en.*")
+            }
             cookieOption(url, request)
             if (Repo.platformOf(url) == "TikTok") {
                 request.addOption(

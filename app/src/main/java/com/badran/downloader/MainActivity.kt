@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
@@ -76,6 +77,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -129,6 +131,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil.compose.AsyncImage
@@ -699,6 +702,11 @@ private fun AppRoot(initialUrl: String?) {
     var playlistPicked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistLoading by remember { mutableStateOf(false) }
     var playlistQuality by remember { mutableStateOf("1080") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var storiesOpen by remember { mutableStateOf(false) }
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    var previewTitle by remember { mutableStateOf("") }
+    var clipPromptDone by remember { mutableStateOf(false) }
 
     fun startCollect(link: String) {
         collectUrl = link
@@ -988,6 +996,10 @@ private fun AppRoot(initialUrl: String?) {
                             },
                             onBack = { info = null },
                             onOpenQuality = { showQuality = true },
+                            onPreview = {
+                                previewUrl = c.previewUrl
+                                previewTitle = c.title
+                            },
                             saveLabel = if (saveFolder == null) {
                                 Lang.t("Gallery + Downloads/Badran", "المعرض + Downloads/Badran")
                             } else {
@@ -1036,6 +1048,8 @@ private fun AppRoot(initialUrl: String?) {
                             }
                         },
                         engineVersion = engineVersion,
+                        onOpenSearch = { searchOpen = true },
+                        onOpenStories = { storiesOpen = true },
                         onPlay = { playing = it }
                     )
 
@@ -1223,6 +1237,139 @@ private fun AppRoot(initialUrl: String?) {
                 )
             }
         }
+    val previewLink = previewUrl
+    if (previewLink != null) {
+        Dialog(
+            onDismissRequest = { previewUrl = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            PreviewScreen(
+                url = previewLink,
+                title = previewTitle,
+                onClose = { previewUrl = null }
+            )
+        }
+    }
+
+    if (!clipPromptDone && clipboardUrl != null) {
+        val clip = clipboardUrl ?: ""
+        Dialog(onDismissRequest = { clipPromptDone = true }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Surface1)
+                    .padding(20.dp)
+            ) {
+                Text(
+                    Lang.t("Download this link?", "تحمّله؟"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    Repo.platformOf(clip) + " · " + clip.take(46),
+                    color = TextMuted,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { clipPromptDone = true }, modifier = Modifier.weight(1f)) {
+                        Text(
+                            Lang.t("Not now", "بعدين"),
+                            color = TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            clipPromptDone = true
+                            probe(clip)
+                            clipboardUrl = null
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            Lang.t("Download", "حمّل"),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (searchOpen) {
+        SearchDialog(
+            onClose = { searchOpen = false },
+            onPick = { entry ->
+                Repo.enqueue(
+                    ctx = ctx,
+                    info = MediaInfo(
+                        url = entry.url,
+                        title = entry.title,
+                        uploader = "YouTube",
+                        thumbnail = null,
+                        durationSec = entry.seconds,
+                        videoFormats = emptyList(),
+                        audioFormats = emptyList()
+                    ),
+                    format = null,
+                    audioOnly = false,
+                    quality = "Auto"
+                )
+                searchOpen = false
+                tab = 1
+            }
+        )
+    }
+
+    if (storiesOpen) {
+        StoriesDialog(
+            onClose = { storiesOpen = false },
+            onGo = { typed ->
+                storiesOpen = false
+                val user = typed.trim().trimStart('@').trim()
+                if (user.isNotBlank()) {
+                    loading = true
+                    error = null
+                    scope.launch {
+                        val entries = withContext(Dispatchers.IO) {
+                            runCatching {
+                                Engine.playlist("https://www.instagram.com/stories/" + user + "/")
+                            }
+                        }
+                        loading = false
+                        entries.onSuccess { list ->
+                            if (list.isEmpty()) {
+                                error = Lang.t(
+                                    "This account has no stories right now.",
+                                    "الحساب ده مفيش عليه ستوري دلوقتي."
+                                )
+                            } else {
+                                playlist = list
+                                playlistPicked = list.map { it.url }.toSet()
+                            }
+                        }
+                        entries.onFailure {
+                            error = it.message ?: Lang.t(
+                                "Couldn't read this account's stories.",
+                                "معرفتش أقرا ستوري الحساب ده."
+                            )
+                        }
+                    }
+                }
+            }
+        )
+    }
+
         BottomBar(tab) { tab = it }
     }
 
@@ -1585,7 +1732,9 @@ private fun HomeScreen(
     picked: Set<String> = emptySet(),
     onTogglePick: (String) -> Unit = {},
     onDownloadPicked: () -> Unit = {},
-    grabMessage: String? = null
+    grabMessage: String? = null,
+    onOpenSearch: () -> Unit = {},
+    onOpenStories: () -> Unit = {}
 ) {
     Column(
         Modifier
@@ -1647,6 +1796,18 @@ private fun HomeScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
+                trailingIcon = {
+                    if (url.isNotEmpty()) {
+                        IconButton(onClick = { onUrlChange("") }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = Lang.t("Clear the link", "امسح اللينك"),
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Violet,
                     unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
@@ -1676,6 +1837,24 @@ private fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (loading) "Reading..." else "Fetch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onOpenSearch, modifier = Modifier.weight(1f)) {
+                    Text(
+                        Lang.t("Search YouTube", "ابحث في يوتيوب"),
+                        color = Violet,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                TextButton(onClick = onOpenStories, modifier = Modifier.weight(1f)) {
+                    Text(
+                        Lang.t("Account stories", "ستوري حساب"),
+                        color = Violet,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -1961,9 +2140,11 @@ private fun ResultScreen(
     onOpenOriginal: () -> Unit,
     onBack: () -> Unit,
     onOpenQuality: () -> Unit,
+    onPreview: () -> Unit,
     saveLabel: String,
     onChooseFolder: () -> Unit
 ) {
+    val ctx = LocalContext.current
     Column(
         Modifier
             .fillMaxSize()
@@ -1975,6 +2156,34 @@ private fun ResultScreen(
             TextButton(onClick = onBack) { Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.weight(1f))
             Text(Repo.platformOf(info.url), color = TextMain, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (info.previewUrl != null) {
+                TextButton(onClick = onPreview) {
+                    Text(
+                        Lang.t("Preview", "معاينة"),
+                        color = Violet,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            val direct = info.previewUrl
+            if (direct != null) {
+                TextButton(onClick = {
+                    runCatching {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("direct", direct))
+                    }
+                }) {
+                    Text(
+                        Lang.t("Copy direct link", "انسخ الرابط المباشر"),
+                        color = TextMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Box(
@@ -2409,6 +2618,19 @@ private fun DownloadsScreen(
                     SheetAction(Icons.Filled.Share, Lang.t("Share", "مشاركة")) {
                         sheetItem = null
                         shareTarget = sheetTarget
+                    }
+                }
+                val directLink = sheetTarget.directUrl
+                if (!directLink.isNullOrBlank()) {
+                    SheetAction(
+                        Icons.Filled.ContentCopy,
+                        Lang.t("Copy direct link", "انسخ رابط التحميل المباشر")
+                    ) {
+                        runCatching {
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("direct", directLink))
+                        }
+                        sheetItem = null
                     }
                 }
                 SheetAction(Icons.Filled.ContentCopy, Lang.t("Copy link", "نسخ اللينك")) {
@@ -3543,5 +3765,216 @@ private fun PlatformScreen(
             lineHeight = 16.sp
         )
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+
+/** Searches YouTube from inside the app and hands back what the user picks. */
+@Composable
+private fun SearchDialog(onClose: () -> Unit, onPick: (Engine.PlaylistEntry) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Engine.PlaylistEntry>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun run() {
+        val q = query.trim()
+        if (q.isBlank()) return
+        busy = true
+        message = null
+        results = null
+        scope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { Engine.search(q) } }
+            busy = false
+            found.onSuccess { list ->
+                results = list
+                if (list.isEmpty()) message = Lang.t("Nothing came back.", "مفيش نتايج.")
+            }
+            found.onFailure {
+                message = it.message ?: Lang.t("The search failed.", "البحث فشل.")
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(Surface1)
+                .padding(18.dp)
+        ) {
+            Text(
+                Lang.t("Search YouTube", "ابحث في يوتيوب"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextMain
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        Lang.t("What are you looking for?", "بتدور على إيه؟"),
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Violet,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                    focusedContainerColor = Ink,
+                    unfocusedContainerColor = Ink,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
+                    Text(
+                        Lang.t("Close", "إلغاء"),
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Button(
+                    onClick = { run() },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (busy) Lang.t("Searching...", "بيدور...") else Lang.t("Search", "ابحث"),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            val note = message
+            if (note != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(note, color = TextMuted, fontSize = 11.sp)
+            }
+            val list = results
+            if (list != null && list.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(list) { entry ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .clickable { onPick(entry) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    entry.title,
+                                    color = TextMain,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    (entry.seconds / 60).toString() + ":" +
+                                        (entry.seconds % 60).toString().padStart(2, '0'),
+                                    color = TextMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Text(
+                                Lang.t("Download", "حمّل"),
+                                color = Violet,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Takes an account name and lists that account's stories, using the saved session. */
+@Composable
+private fun StoriesDialog(onClose: () -> Unit, onGo: (String) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(Surface1)
+                .padding(18.dp)
+        ) {
+            Text(
+                Lang.t("An account's stories", "ستوري حساب"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextMain
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                Lang.t(
+                    "Type the account name. The app lists its stories with the session you already signed in with.",
+                    "اكتب اسم الحساب. التطبيق هيعرض ستوريه بالجلسة اللي مسجل بيها دخول."
+                ),
+                color = TextMuted,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                singleLine = true,
+                placeholder = { Text("@account", color = TextMuted, fontSize = 12.sp) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Violet,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                    focusedContainerColor = Ink,
+                    unfocusedContainerColor = Ink,
+                    focusedTextColor = TextMain,
+                    unfocusedTextColor = TextMain
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
+                    Text(
+                        Lang.t("Close", "إلغاء"),
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Button(
+                    onClick = { onGo(typed) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        Lang.t("Show stories", "اعرض الستوري"),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 }
