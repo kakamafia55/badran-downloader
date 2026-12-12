@@ -14,10 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version
-        id: ver
-        run: echo "version=$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)" >> $GITHUB_OUTPUT
-
       - name: Materialise project
         run: |
           echo "
@@ -31,6 +27,10 @@ jobs:
           rm -f app/src/main/res/drawable/ic_launcher.xml app/src/main/res/drawable/ic_launcher_background.xml app/src/main/res/drawable/ic_launcher_foreground.xml app/src/main/res/drawable/ic_launcher_monochrome.xml app/src/main/res/mipmap-anydpi/ic_launcher.xml app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
           mkdir -p app/src/main/res/font
           curl -sSL -o app/src/main/res/font/cairo.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)" >> $GITHUB_OUTPUT
 
       - name: Signing keystore
         run: |
