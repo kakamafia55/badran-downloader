@@ -1139,36 +1139,24 @@ private fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
     ) {
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF0B0714))
+                .border(1.dp, Violet.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Image(
-                painter = androidx.compose.ui.res.painterResource(id = R.drawable.brand_mark),
-                contentDescription = "Badran",
-                modifier = Modifier.size(44.dp)
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.hero_logo),
+                contentDescription = "Badran Downloader",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 124.dp),
+                contentScale = ContentScale.Fit
             )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(
-                    "BADRAN",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextMain,
-                    letterSpacing = 1.2.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
-                )
-                Text(
-                    "DOWNLOADER",
-                    fontSize = 8.5.sp,
-                    color = TextMuted,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
-                )
-            }
         }
 
         Spacer(Modifier.height(18.dp))

@@ -2,14 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.16"
+    const val VERSION = "1.3.17"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.16" -> listOf(
+        version == "1.3.17" -> listOf(
+            "The full horizontal logo now sits at the top of the home screen as a clean banner." to
+                "الشعار الأفقي بقى بانر في أعلى الصفحة الرئيسية.",
             "New logo everywhere: launcher icon, splash screen, the mark at the top of the app, and a clean notification icon." to
                 "اللوجو الجديد في كل حتة: أيقونة التطبيق، شاشة البداية، العلامة فوق التطبيق، وأيقونة إشعار نضيفة.",
             "Sharing opens a small sheet inside the app with WhatsApp, Instagram story, Facebook story and TikTok, each sent the way that app expects." to
