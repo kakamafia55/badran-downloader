@@ -100,6 +100,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -126,6 +127,7 @@ import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil.compose.AsyncImage
 import com.badran.downloader.ui.BadranTheme
+import com.badran.downloader.ui.Blue
 import com.badran.downloader.ui.BrandBrush
 import com.badran.downloader.ui.Green
 import com.badran.downloader.ui.Ink

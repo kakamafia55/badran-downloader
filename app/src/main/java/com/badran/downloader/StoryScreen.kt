@@ -487,7 +487,7 @@ fun grabToFile(url: String, target: java.io.File, referer: String = "https://www
 }
 
 /** The address knows its own format; the query string does not. */
-private fun extensionOf(url: String, video: Boolean): String {
+fun extensionOf(url: String, video: Boolean): String {
     val path = url.substringBefore('?').substringBefore('#')
     val ext = path.substringAfterLast('.', "").lowercase()
     if (ext in setOf("mp4", "jpg", "jpeg", "png", "webp", "mov", "m4v")) {
