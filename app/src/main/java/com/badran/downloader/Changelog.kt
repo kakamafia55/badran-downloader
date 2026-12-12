@@ -2,14 +2,18 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.24"
+    const val VERSION = "1.3.26"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.24" -> listOf(
+        version == "1.3.26" -> listOf(
+            "If a share link can't be resolved, the app now hands the original link to the engine instead of stopping, and the sign-in screen says clearly whether the session was saved." to
+                "لو اللينك ما اتحلّش، التطبيق بيبعت اللينك الأصلي للمحرك بدل ما يقف، وشاشة الدخول بتقول بوضوح هل الجلسة اتحفظت.",
+            "Share-link reading now goes up to 3 MB of the page and stops at the first match, and the sign-in screen only reports success when a real session cookie exists." to
+                "قراءة صفحة اللينك بقت لحد 3 ميجا وتوقف أول ما تلاقي اللينك، وشاشة الدخول مش بتقول تم غير لما الجلسة تكون موجودة فعلًا.",
             "Cookies fix: the saved Instagram/Facebook session is flushed, checked for a real session cookie, and passed to the downloader. Settings no longer says connected without one." to
                 "إصلاح الكوكيز: الجلسة بتتحفظ صح، وبتتأكد إن فيها sessionid، وبتتبعت للتحميل. والإعدادات مش هتقول متصل من غير جلسة حقيقية.",
             "The engine line is gone from the home screen, and the copyright now reads ENG-Mohamed Badran © <year>." to

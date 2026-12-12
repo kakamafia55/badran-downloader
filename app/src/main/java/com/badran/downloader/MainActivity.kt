@@ -2338,9 +2338,11 @@ private fun SettingsScreen(
             "TikTok" to "Sign in if TikTok asks for a session"
         ).forEach { (platform, hint) ->
             val signedIn = connected.contains(platform)
+            val missing = if (signedIn) "" else
+                " · " + Cookies.missingReason(settingsCtx, Cookies.hostFor(platform) ?: "")
             SettingRow(
                 platform,
-                if (signedIn) "Signed in on this device · session stored privately" else hint,
+                if (signedIn) "Signed in on this device · session stored privately" else hint + missing,
                 if (signedIn) "Sign out" else "Connect",
                 if (signedIn) ({ onSignOut(platform) }) else ({ onConnect(platform) })
             )

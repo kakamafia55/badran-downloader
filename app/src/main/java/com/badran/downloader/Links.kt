@@ -21,7 +21,9 @@ object Links {
     private val redirectHosts = listOf(
         "vm.tiktok.com", "vt.tiktok.com", "t.tiktok.com",
         "fb.watch", "fb.me", "t.co", "youtu.be", "bit.ly", "tinyurl.com",
-        "instagram.com/share", "l.instagram.com", "instagr.am",
+        "instagram.com/share", "l.instagram.com", "instagr.am", "ig.me",
+        "m.facebook.com", "web.facebook.com", "l.facebook.com", "lm.facebook.com",
+        "tiktok.com/t/", "tiktok.com/share",
         "spotify.link", "link.medium.com", "pin.it", "redd.it"
     )
 
@@ -38,7 +40,10 @@ object Links {
     private val postPatterns = listOf(
         "https://www\\.instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+",
         "https://(?:www\\.)?tiktok\\.com/@[A-Za-z0-9_.]+/video/[0-9]+",
-        "https://(?:www\\.|m\\.)?facebook\\.com/[^\"' ]*?/videos?/[0-9]+",
+        "https://(?:www\\.|m\\.|web\\.)?facebook\\.com/[^\"' ]*?/videos?/[0-9]+",
+        "https://(?:www\\.|m\\.|web\\.)?facebook\\.com/reel/[0-9]+",
+        "https://fb\\.watch/[A-Za-z0-9_-]+",
+        "https://(?:www\\.)?tiktok\\.com/t/[A-Za-z0-9]+",
         "https://(?:www\\.)?youtube\\.com/watch\\?v=[A-Za-z0-9_-]+",
         "https://(?:www\\.)?youtu\\.be/[A-Za-z0-9_-]+"
     )
@@ -122,6 +127,59 @@ object Links {
      * Reads the page we landed on, first as a phone then as a desktop browser: Instagram
      * answers the two differently. Returns the post address and whether it saw a sign-in wall.
      */
+    private val wallRe =
+        Regex("(accounts/login|Log in to Instagram|loginForm|Sign up to see)", RegexOption.IGNORE_CASE)
+
+    /** Pages embed links escaped ("https:\/\/..."), so normalise before looking. */
+    private fun normalise(raw: String): String = raw
+        .replace("\\/", "/")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("&amp;", "&")
+
+    /** Every shape a post link hides in: meta tags, absolute urls, json fields, bare paths. */
+    private fun findLink(text: String, url: String): String? {
+        metaPatterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(text)?.groupValues?.get(1)?.takeIf { looksLikePost(it) }
+        }?.let { return it }
+
+        postPatterns.asSequence()
+            .flatMap { pattern -> Regex(pattern).findAll(text).map { it.value } }
+            .firstOrNull()?.let { return it }
+
+        Regex("url=([^\"'>\\s]+)", RegexOption.IGNORE_CASE)
+            .findAll(text)
+            .map { it.groupValues[1] }
+            .firstOrNull { it.startsWith("http") && looksLikePost(it) }?.let { return it }
+
+        Regex("\"shortcode\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
+            .find(text)?.groupValues?.get(1)
+            ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+
+        Regex("instagram\\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]{9,14})")
+            .find(text)?.groupValues?.get(1)
+            ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+
+        if (url.contains("instagram")) {
+            Regex("\"code\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
+                .find(text)?.groupValues?.get(1)
+                ?.let { return "https://www.instagram.com/reel/" + it + "/" }
+        }
+
+        if (url.contains("facebook")) {
+            Regex("\"video_id\"\\s*:\\s*\"([0-9]{6,25})\"").find(text)?.groupValues?.get(1)
+                ?.let { return "https://www.facebook.com/watch/?v=" + it }
+            Regex("facebook\\.com/reel/([0-9]{6,25})").find(text)?.groupValues?.get(1)
+                ?.let { return "https://www.facebook.com/reel/" + it }
+        }
+
+        val tiktokId = Regex("\"id\"\\s*:\\s*\"([0-9]{15,22})\"").find(text)?.groupValues?.get(1)
+        if (url.contains("tiktok") && tiktokId != null) {
+            return "https://www.tiktok.com/@i/video/" + tiktokId
+        }
+        return null
+    }
+
     private fun scanPage(url: String, cookie: String?, timeoutMs: Int): Pair<String?, Boolean> {
         var wall = false
         for (ua in listOf(UA_MOBILE, UA_DESKTOP)) {
@@ -150,57 +208,31 @@ object Links {
             if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
         }
         val status = conn.responseCode
-        val body = conn.inputStream.use { input ->
-            val buffer = ByteArray(192 * 1024)
-            var total = 0
-            while (total < buffer.size) {
-                val n = input.read(buffer, total, buffer.size - total)
+        // Instagram ships the post link deep in a big page: read in chunks and stop on a hit.
+        val limit = 3 * 1024 * 1024
+        val sb = StringBuilder()
+        var found: String? = null
+        var wall = false
+        conn.inputStream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (sb.length < limit) {
+                val n = input.read(buffer)
                 if (n <= 0) break
-                total += n
+                sb.append(String(buffer, 0, n, Charsets.UTF_8))
+                val window = normalise(sb.substring(maxOf(0, sb.length - 300_000)))
+                if (!wall) wall = wallRe.containsMatchIn(window)
+                val hit = findLink(window, url)
+                if (hit != null) {
+                    found = hit
+                    break
+                }
             }
-            String(buffer, 0, total, Charsets.UTF_8)
         }
         conn.disconnect()
         log?.invoke(
             "scan " + status + " ua=" + (if (userAgent == UA_DESKTOP) "desktop" else "mobile") +
-                " " + url + " bytes=" + body.length
+                " " + url + " bytes=" + sb.length + (if (found != null) " hit" else " miss")
         )
-
-        // Pages embed links escaped ("https:\/\/..."), so normalise before looking.
-        val text = body
-            .replace("\\/", "/")
-            .replace("\\u002F", "/")
-            .replace("\\u002f", "/")
-            .replace("&amp;", "&")
-
-        val wall = Regex("(accounts/login|Log in to Instagram|loginForm|Sign up to see)", RegexOption.IGNORE_CASE)
-            .containsMatchIn(text)
-
-        val meta = metaPatterns.firstNotNullOfOrNull { pattern ->
-            pattern.find(text)?.groupValues?.get(1)?.takeIf { looksLikePost(it) }
-        }
-        if (meta != null) return@runCatching meta to wall
-
-        val direct = postPatterns.asSequence()
-            .flatMap { pattern -> Regex(pattern).findAll(text).map { it.value } }
-            .firstOrNull()
-        if (direct != null) return@runCatching direct to wall
-
-        val refresh = Regex("url=([^\"'>\\s]+)", RegexOption.IGNORE_CASE)
-            .findAll(text)
-            .map { it.groupValues[1] }
-            .firstOrNull { it.startsWith("http") && looksLikePost(it) }
-        if (refresh != null) return@runCatching refresh to wall
-
-        val code = Regex("\"shortcode\"\\s*:\\s*\"([A-Za-z0-9_-]{9,14})\"")
-            .find(text)?.groupValues?.get(1)
-        if (code != null) return@runCatching "https://www.instagram.com/reel/" + code + "/" to wall
-
-        val tiktokId = Regex("\"id\"\\s*:\\s*\"([0-9]{15,22})\"")
-            .find(text)?.groupValues?.get(1)
-        if (url.contains("tiktok") && tiktokId != null) {
-            return@runCatching "https://www.tiktok.com/@i/video/" + tiktokId to wall
-        }
-        null to wall
+        found to wall
     }.getOrElse { null to false }
 }

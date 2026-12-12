@@ -80,7 +80,8 @@ object Cookies {
             f.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
                 .mapNotNull { it.split("\t").getOrNull(5) }
         }.getOrDefault(emptyList())
-        val signedIn = names.any { it == "sessionid" || it == "c_user" || it == "sessionid_ss" }
+        val need = requiredKeys(host)
+        val signedIn = names.any { it in need }
         val ageHours = ((System.currentTimeMillis() - f.lastModified()) / 3_600_000L)
         return host + ": " + names.size + " cookies, signed-in=" + signedIn + ", age=" + ageHours + "h"
     }
@@ -117,15 +118,41 @@ object Cookies {
      * True only when the saved jar actually carries a session cookie. A file that exists but
      * has no sessionid is what makes the app claim "connected" while yt-dlp still hits a wall.
      */
+    /** The cookie that actually proves a session, per platform. */
+    fun requiredKeys(host: String): List<String> = when {
+        host.contains("instagram") -> listOf("sessionid", "sessionid_ss")
+        host.contains("facebook") -> listOf("c_user", "xs")
+        host.contains("tiktok") -> listOf("sessionid", "sessionid_ss", "sid_tt")
+        else -> listOf("sessionid")
+    }
+
+    fun cookieNames(ctx: Context, host: String): List<String> = runCatching {
+        file(ctx, host).readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .mapNotNull { it.split("\t").getOrNull(5) }
+    }.getOrDefault(emptyList())
+
     fun signedIn(ctx: Context, host: String): Boolean {
+        val names = cookieNames(ctx, host)
+        if (names.isEmpty()) return false
+        return when {
+            host.contains("instagram") -> names.contains("sessionid") || names.contains("sessionid_ss")
+            // Facebook needs both halves of the session, not just one.
+            host.contains("facebook") -> names.contains("c_user") && names.contains("xs")
+            host.contains("tiktok") -> names.any { it == "sessionid" || it == "sessionid_ss" || it == "sid_tt" }
+            else -> names.contains("sessionid")
+        }
+    }
+
+    /** Plain words for what is missing, shown next to the account in Settings. */
+    fun missingReason(ctx: Context, host: String): String {
         val f = file(ctx, host)
-        if (!f.exists() || f.length() == 0L) return false
-        return runCatching {
-            f.readLines()
-                .filter { it.isNotBlank() && !it.startsWith("#") }
-                .mapNotNull { it.split("\t").getOrNull(5) }
-                .any { it == "sessionid" || it == "sessionid_ss" || it == "c_user" }
-        }.getOrDefault(false)
+        if (!f.exists() || f.length() == 0L) return "nothing saved yet"
+        val names = cookieNames(ctx, host)
+        if (names.isEmpty()) return "the saved file is empty"
+        val missing = requiredKeys(host).filter { it !in names }
+        return names.size.toString() + " cookies saved, missing " +
+            (if (missing.isEmpty()) requiredKeys(host).first() else missing.joinToString(" + "))
     }
 
     fun loginUrl(platform: String): String = when (platform) {

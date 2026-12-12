@@ -53,6 +53,9 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
     var loadedOnce by remember { mutableStateOf(false) }
     var webRef by remember { mutableStateOf<WebView?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var sessionReady by remember { mutableStateOf(false) }
+    var resultText by remember { mutableStateOf<String?>(null) }
+    var resultOk by remember { mutableStateOf(false) }
 
     // A WebView that never reports back must not leave a silent blank screen.
     LaunchedEffect(startUrl) {
@@ -80,32 +83,58 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                 fontSize = 13.sp
             )
             Spacer(Modifier.weight(1f))
-            Button(
-                onClick = {
-                    val saved = Cookies.save(
-                        ctx,
-                        host,
-                        listOf(lastUrl, startUrl) + Cookies.cookieUrls(platform)
+            if (resultText == null) {
+                Button(
+                    onClick = {
+                        val saved = Cookies.save(
+                            ctx,
+                            host,
+                            listOf(lastUrl, startUrl) + Cookies.cookieUrls(platform)
+                        )
+                        val session = Cookies.signedIn(ctx, host)
+                        Diag.write(
+                            ctx,
+                            "COOKIES",
+                            "after sign-in " + Cookies.summary(ctx, host) +
+                                " saved=" + saved + " session=" + session
+                        )
+                        resultOk = session
+                        resultText = if (session) {
+                            "Signed in to $platform. The session is saved on this device."
+                        } else {
+                            "Sign-in didn't finish: " + Cookies.missingReason(ctx, host) +
+                                ". Wait for the feed to load, then tap DONE again."
+                        }
+                    },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                    modifier = Modifier.padding(4.dp)
+                ) {
+                    Text("DONE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            } else {
+                TextButton(
+                    onClick = { onDone(resultOk) },
+                    modifier = Modifier.padding(4.dp)
+                ) {
+                    Text(
+                        if (resultOk) "BACK TO SETTINGS" else "BACK",
+                        color = if (resultOk) Color(0xFF4ADE80) else Violet,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
-                    val session = Cookies.signedIn(ctx, host)
-                    Diag.write(
-                        ctx,
-                        "COOKIES",
-                        "after sign-in " + Cookies.summary(ctx, host) +
-                            " saved=" + saved + " session=" + session
-                    )
-                    if (saved && !session) {
-                        notice = "Signed in, but $platform didn't hand over a session cookie. " +
-                            "Tap DONE once more after the feed loads."
-                    }
-                    onDone(session)
-                },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Violet),
-                modifier = Modifier.padding(4.dp)
-            ) {
-                Text("DONE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
+        }
+        val result = resultText
+        if (result != null) {
+            Text(
+                result,
+                color = if (resultOk) Color(0xFF4ADE80) else Color(0xFFFF9AAE),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
         val hint = notice
         if (hint != null) {
@@ -119,8 +148,13 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
         Text(
             if (failed) "Couldn't reach $platform. Check your internet, then go back and try again."
             else if (loading) "Loading $platform's page…"
+            else if (sessionReady) "Signed in. Tap DONE."
             else "This is $platform's own page. Your password never touches the app.",
-            color = if (failed) Color(0xFFFF9AAE) else TextMuted,
+            color = when {
+                failed -> Color(0xFFFF9AAE)
+                sessionReady -> Color(0xFF4ADE80)
+                else -> TextMuted
+            },
             fontSize = 10.5.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
         )
@@ -213,6 +247,25 @@ fun LoginScreen(platform: String, onDone: (Boolean) -> Unit, onBack: () -> Unit)
                             loading = false
                             loadedOnce = true
                             if (url != null) lastUrl = url
+                            val target = url ?: return
+                            val pastLogin = !target.contains("accounts/login") &&
+                                !target.contains("/login") &&
+                                !target.contains("challenge")
+                            if (!pastLogin) return
+                            // Keep the jar current on every page: the session cookie lands late.
+                            runCatching {
+                                Cookies.save(ctx, host, listOf(target, startUrl) + Cookies.cookieUrls(platform))
+                                val ok = Cookies.signedIn(ctx, host)
+                                if (ok != sessionReady) {
+                                    Diag.write(
+                                        ctx,
+                                        "COOKIES",
+                                        "page finished " + Cookies.summary(ctx, host) + " session=" + ok
+                                    )
+                                }
+                                sessionReady = ok
+                                if (ok) notice = null
+                            }
                         }
 
                         override fun onReceivedError(

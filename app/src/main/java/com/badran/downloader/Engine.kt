@@ -92,6 +92,8 @@ object Engine {
         }
     }
 
+    private fun AppHolder(): Context = BadranAppHolder.ctx
+
     private fun cookieOption(url: String, request: YoutubeDLRequest) {
         val platform = Repo.platformOf(url)
         val host = Cookies.hostFor(platform) ?: return
@@ -112,19 +114,34 @@ object Engine {
         Links.log = { line -> runCatching { Diag.write(BadranAppHolder.ctx, "LINK", line) } }
         val resolution = Links.resolveDetailed(url, cookie)
         val target = resolution.url
-        if (Links.looksRedirect(target) && resolution.loginWall) {
-            throw EngineError(
-                "Instagram hides this share link behind a sign-in. Open Settings, tap Connect next to " +
-                    "Instagram, sign in once, then paste the link again.",
-                "share link stayed unresolved: login wall at " + target
-            )
+        // Order: the resolved post link first, then the original share link as the engine sees it.
+        val attempts = if (target != url) listOf(target, url) else listOf(url)
+        var lastRaw = ""
+        attempts.forEachIndexed { index, candidate ->
+            try {
+                val info = probeOnce(candidate).copy(url = url)
+                Diag.write(
+                    AppHolder(),
+                    "LINK",
+                    "probe ok on " + (if (candidate == url) "original" else "resolved") + ": " + candidate
+                )
+                return info
+            } catch (t: Throwable) {
+                lastRaw = (t as? EngineError)?.detail ?: t.message ?: "unknown error"
+                Diag.write(
+                    AppHolder(),
+                    "LINK",
+                    "probe failed (" + (index + 1) + "/" + attempts.size + ") " +
+                        (if (candidate == url) "original" else "resolved") + ": " + lastRaw.take(160)
+                )
+            }
         }
-        return try {
-            probeOnce(target).copy(url = url)
-        } catch (first: Throwable) {
-            // A share link we couldn't follow, or a redirect the engine reads better raw.
-            if (target != url) probeOnce(url).copy(url = url) else throw first
-        }
+        val loginWall = resolution.loginWall
+        throw EngineError(
+            friendlyMessage(lastRaw, Repo.platformOf(url)) +
+                if (loginWall) " Instagram wants a signed-in session for this link." else "",
+            lastRaw
+        )
     }
 
     private fun probeOnce(url: String): MediaInfo {
@@ -232,8 +249,13 @@ object Engine {
             }
         }
 
-        fun buildRequest(id: String?, audio: Boolean, progressive: Boolean): YoutubeDLRequest {
-            val request = YoutubeDLRequest(target)
+        fun buildRequest(
+            id: String?,
+            audio: Boolean,
+            progressive: Boolean,
+            base: String = target
+        ): YoutubeDLRequest {
+            val request = YoutubeDLRequest(base)
             request.addOption("--no-playlist")
             request.addOption("--no-mtime")
             cookieOption(url, request)
@@ -312,7 +334,20 @@ object Engine {
             }
         }
 
-        runOrThrow(buildRequest(formatId, audioOnly, false))
+        var usedFallback = false
+        try {
+            runOrThrow(buildRequest(formatId, audioOnly, false))
+        } catch (first: EngineError) {
+            if (target == url) throw first
+            Diag.write(
+                BadranAppHolder.ctx,
+                "LINK",
+                "download failed on resolved link, retrying the original: " + first.detail.take(160)
+            )
+            usedFallback = true
+            runOrThrow(buildRequest(formatId, audioOnly, false, url))
+            Diag.write(BadranAppHolder.ctx, "LINK", "download ok on the original link")
+        }
 
         var files = fresh()
         var videoFiles = ofKind(files, false)
