@@ -107,6 +107,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.draw.clip
@@ -1431,42 +1437,54 @@ private fun HeroBanner() {
                 .matchParentSize()
                 .border(1.6.dp, brush, RoundedCornerShape(22.dp))
         )
+        BrandRing(Modifier.matchParentSize())
     }
 }
 
-/** The same light, as a thin line under a title. */
+/**
+ * The light that runs around the name: a short bright segment travelling the outline of the
+ * wordmark, on and on, while the screen is open. The little bar under the name becomes the
+ * start of that loop.
+ */
 @Composable
-private fun TravelLine(modifier: Modifier = Modifier) {
-    val travel = rememberInfiniteTransition(label = "line")
+private fun BrandRing(modifier: Modifier) {
+    val travel = rememberInfiniteTransition(label = "ring")
     val phase by travel.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
-        label = "linePhase"
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)),
+        label = "ringPhase"
     )
-    BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .height(2.5.dp)
-            .clip(RoundedCornerShape(2.dp))
-    ) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
-        val start = Offset((phase * 2.2f - 0.6f) * widthPx, 0f)
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Violet.copy(alpha = 0.10f),
-                            Violet,
-                            Blue.copy(alpha = 0.7f),
-                            Violet.copy(alpha = 0.10f)
-                        ),
-                        start = start,
-                        end = Offset(start.x + widthPx * 0.45f, 0f)
-                    )
-                )
+    Canvas(modifier) {
+        val left = size.width * 0.400f
+        val top = size.height * 0.235f
+        val right = size.width * 0.860f
+        val bottom = size.height * 0.735f
+        val rect = androidx.compose.ui.geometry.Rect(left, top, right, bottom)
+        val radius = CornerRadius(size.height * 0.10f, size.height * 0.10f)
+        // A quiet outline, so the loop reads as one continuous line.
+        drawRoundRect(
+            color = Violet.copy(alpha = 0.16f),
+            topLeft = rect.topLeft,
+            size = rect.size,
+            cornerRadius = radius,
+            style = Stroke(width = 2.dp.toPx())
+        )
+        val outline = Path().apply { addRoundRect(RoundRect(rect, radius)) }
+        val measure = PathMeasure().apply { setPath(outline, false) }
+        val length = measure.length
+        if (length <= 0f) return@Canvas
+        val segment = length * 0.20f
+        val head = phase * length
+        val light = Path()
+        measure.getSegment(head, minOf(head + segment, length), light, true)
+        if (head + segment > length) {
+            measure.getSegment(0f, (head + segment) - length, light, true)
+        }
+        drawPath(
+            path = light,
+            brush = Brush.linearGradient(listOf(Violet, Blue)),
+            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }
@@ -2223,8 +2241,6 @@ private fun DownloadsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("Downloads", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
-                Spacer(Modifier.height(4.dp))
-                TravelLine(Modifier.width(120.dp))
                 Spacer(Modifier.height(2.dp))
                 Text(
                     finished.size.toString() + " " + Lang.t("saved", "محفوظ") +

@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.36"
+    const val VERSION = "1.3.37"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.37" -> listOf(
+            "The little bar under the name is now the start of a light that runs around BADRAN DOWNLOADER, over and over, for as long as the app is open." to
+                "الشرطة الصغيرة تحت الاسم بقت بداية ضوء بيلف حوالين BADRAN DOWNLOADER، مرارًا، طول ما التطبيق فاتح.",
+            "The extra line under the Downloads title is gone." to
+                "الخط الزيادة اللي كان تحت عنوان التحميلات اتشال."
+        )
         version == "1.3.36" -> listOf(
             "Only the post's own photos are collected now: the app reads inside the post itself, ignores avatars, icons and small renditions, and takes the sharpest version of each image." to
                 "بقت صور المنشور نفسه بس: التطبيق بيقرا جوه المنشور، وبيتجاهل الأفاتار والأيقونات والنسخ الصغيرة، وبياخد أعلى جودة لكل صورة.",
