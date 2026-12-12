@@ -698,6 +698,7 @@ private fun AppRoot(initialUrl: String?) {
     var playlist by remember { mutableStateOf<List<Engine.PlaylistEntry>?>(null) }
     var playlistPicked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistLoading by remember { mutableStateOf(false) }
+    var playlistQuality by remember { mutableStateOf("1080") }
 
     fun startCollect(link: String) {
         collectUrl = link
@@ -1173,9 +1174,15 @@ private fun AppRoot(initialUrl: String?) {
                     },
                     onAll = { playlistPicked = list.map { it.url }.toSet() },
                     onNone = { playlistPicked = emptySet() },
+                    quality = playlistQuality,
+                    onPickQuality = { playlistQuality = it },
                     onDownload = {
                         val chosen = list.filter { playlistPicked.contains(it.url) }
-                        val preset = MediaFormat("q:1080", "1080p", "mp4", null, "fixed", false)
+                        val audio = playlistQuality == "mp3"
+                        val height = playlistQuality.toIntOrNull() ?: 1080
+                        val preset = MediaFormat(
+                            "q:" + height, height.toString() + "p", "mp4", null, "fixed", false
+                        )
                         chosen.forEach { entry ->
                             Repo.enqueue(
                                 ctx = ctx,
@@ -1185,12 +1192,12 @@ private fun AppRoot(initialUrl: String?) {
                                     uploader = "YouTube",
                                     thumbnail = null,
                                     durationSec = entry.seconds,
-                                    videoFormats = listOf(preset),
+                                    videoFormats = if (audio) emptyList() else listOf(preset),
                                     audioFormats = emptyList()
                                 ),
-                                format = preset,
-                                audioOnly = false,
-                                quality = "1080p"
+                                format = if (audio) null else preset,
+                                audioOnly = audio,
+                                quality = if (audio) "MP3" else height.toString() + "p"
                             )
                         }
                         playlist = null
@@ -3130,6 +3137,8 @@ private fun PlaylistSheet(
     onToggle: (String) -> Unit,
     onAll: () -> Unit,
     onNone: () -> Unit,
+    quality: String,
+    onPickQuality: (String) -> Unit,
     onDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -3170,6 +3179,28 @@ private fun PlaylistSheet(
                 }
                 TextButton(onClick = onNone) {
                     Text(Lang.t("Clear", "إلغاء التحديد"), color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                listOf("1080", "720", "480", "mp3").forEach { q ->
+                    val active = quality == q
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) Violet else Color.White.copy(alpha = 0.07f))
+                            .clickable { onPickQuality(q) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (q == "mp3") "MP3" else q + "p",
+                            color = if (active) Color.White else TextMain,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
             LazyColumn(Modifier.heightIn(max = 340.dp)) {
@@ -3255,11 +3286,17 @@ private fun QualitySheet(
                     .align(Alignment.CenterHorizontally)
             )
             Spacer(Modifier.height(16.dp))
-            Text("Choose quality", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+            Text(
+                Lang.t("Choose quality", "اختار الجودة"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextMain
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 Repo.platformOf(info.url) + " · " + (info.durationSec / 60) + ":" +
-                    (info.durationSec % 60).toString().padStart(2, '0') + " · available formats",
+                    (info.durationSec % 60).toString().padStart(2, '0') + " · " +
+                    Lang.t("available formats", "الجودات المتاحة"),
                 fontSize = 11.sp,
                 color = TextMuted,
                 fontWeight = FontWeight.SemiBold
@@ -3344,7 +3381,12 @@ private fun QualitySheet(
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text("DONE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                Text(
+                    Lang.t("DONE", "تم"),
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp
+                )
             }
         }
     }

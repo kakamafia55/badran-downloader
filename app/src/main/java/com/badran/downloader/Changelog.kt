@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.4.1"
+    const val VERSION = "1.4.2"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.4.2" -> listOf(
+            "Playlist downloads now use the quality you pick (1080p, 720p, 480p or MP3) instead of always the highest one." to
+                "تحميل قوائم التشغيل بقى بالجودة اللي تختارها (1080p أو 720p أو 480p أو MP3) بدل ما كان بينزل أعلى جودة دايمًا.",
+            "The quality sheet speaks Arabic too, like the rest of the app." to
+                "شاشة الجودة بقت بتتكلم عربي كمان، زي باقي التطبيق."
+        )
         version == "1.4.1" -> listOf(
             "YouTube works like every other platform again: the old refusal is gone, and a link downloads normally." to
                 "يوتيوب رجع زي أي منصة تانية: رسالة الرفض القديمة اتشالت، واللينك بينزل عادي.",
