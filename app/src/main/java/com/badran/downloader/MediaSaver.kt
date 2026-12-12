@@ -103,7 +103,7 @@ object MediaSaver {
         mime: String,
         input: java.io.InputStream
     ): Boolean {
-        runCatching {
+        return runCatching {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
