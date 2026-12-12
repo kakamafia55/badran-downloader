@@ -1,56 +1,5 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:81:42 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:12 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:16 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:18 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:37 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:37 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:37 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:146:41 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:14 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:35 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:37 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:56 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:56 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:56 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:150:60 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:155:64 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:15 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:19 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:21 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:82 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:82 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:82 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:160:86 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:15 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:19 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:21 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:82 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:82 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:82 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:164:86 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:19 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:23 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:25 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:86 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:86 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:86 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:169:90 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:19 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:23 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:25 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:83 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:83 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:83 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:174:87 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:19 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:23 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:25 Unresolved reference 'accept'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:79 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:79 Not enough information to infer type argument for 'T'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:79 Not enough information to infer type argument for 'R'.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:176:83 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:181:20 Unresolved reference 'accept'.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MediaSaver.kt:155:5 Missing return statement.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -83,5 +32,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 26s
+BUILD FAILED in 27s
 14 actionable tasks: 14 executed
