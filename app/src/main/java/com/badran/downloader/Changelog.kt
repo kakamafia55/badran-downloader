@@ -2,13 +2,23 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.32"
+    const val VERSION = "1.3.33"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.33" -> listOf(
+            "Saving a photo now works: images go to Pictures/Badran, where Android allows them, and the file keeps its real format (png or jpg) instead of being renamed to jpg." to
+                "حفظ الصور بقى شغال: الصور بتروح Pictures/Badran لأن أندرويد بيرفض مجلد Download للصور، والملف بيفضل بصيغته الحقيقية (png أو jpg) بدل ما يتسمى jpg غلط.",
+            "When saving fails, the app now records the real reason in Diagnostics instead of saying only that it failed." to
+                "لو الحفظ فشل، التطبيق بقى بيسجل السبب الحقيقي في التشخيص بدل ما يقول فشل وبس.",
+            "The in-app page is now the way in for photos, and the button says Open it in the app." to
+                "صفحة التطبيق بقت هي الطريق للصور، والزرار بقى اسمه افتح المنشور جوه التطبيق.",
+            "Audio downloads now save under Music/Badran." to
+                "تحميلات الصوت بقت بتتحفظ في Music/Badran."
+        )
         version == "1.3.32" -> listOf(
             "Photos and carousels now come from Instagram's own media endpoint with your saved session: every image in the post is listed, and the one you pick is saved to the gallery." to
                 "الصور والكاروسيل بقت بتيجي من endpoint انستجرام نفسه بجلستك المحفوظة: كل صورة في المنشور بتظهر، واللي تختارها بتتحفظ في المعرض.",

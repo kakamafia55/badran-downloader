@@ -276,6 +276,16 @@ private const val CAPTURE_JS = "(function(){var out=[];try{" +
     "if(s.src)out.push({u:s.src,t:'video',w:0,h:0});});" +
     "}catch(e){}return JSON.stringify(out);})()"
 
+/** The address knows its own format; the query string does not. */
+private fun extensionOf(url: String, video: Boolean): String {
+    val path = url.substringBefore('?').substringBefore('#')
+    val ext = path.substringAfterLast('.', "").lowercase()
+    if (ext in setOf("mp4", "jpg", "jpeg", "png", "webp", "mov", "m4v")) {
+        return if (ext == "jpeg") "jpg" else ext
+    }
+    return if (video) "mp4" else "jpg"
+}
+
 private fun isVideo(url: String): Boolean {
     val u = url.lowercase()
     return u.contains(".mp4") || u.contains("video/mp4") || u.contains("/o1/v/")
@@ -288,9 +298,9 @@ private fun isImage(url: String): Boolean {
 
 /** Streams the address the page itself used straight into the gallery. */
 private fun save(ctx: Context, item: Captured): String {
-    val name = "badran_story_" + System.currentTimeMillis() +
-        if (item.video) ".mp4" else ".jpg"
-    val mime = if (item.video) "video/mp4" else "image/jpeg"
+    val ext = extensionOf(item.url, item.video)
+    val name = "badran_story_" + System.currentTimeMillis() + "." + ext
+    val mime = MediaSaver.mimeOf(name)
     var conn: HttpURLConnection? = null
     return try {
         conn = (URL(item.url).openConnection() as HttpURLConnection).apply {

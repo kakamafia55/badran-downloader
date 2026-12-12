@@ -1487,8 +1487,8 @@ private fun HomeScreen(
                         ) {
                             Text(
                                 Lang.t(
-                                    "Open the story inside the app",
-                                    "افتح الستوري جوه التطبيق"
+                                    "Open it in the app",
+                                    "افتح المنشور جوه التطبيق"
                                 ),
                                 color = Color.White,
                                 fontSize = 11.sp,

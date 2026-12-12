@@ -22,6 +22,17 @@ object MediaSaver {
 
     private const val FOLDER = "Download/Badran"
 
+    /**
+     * Android only accepts a few top-level folders per collection: an image may live under
+     * Pictures, never under Download. Using the wrong one makes the insert fail silently.
+     */
+    fun folderFor(mime: String): String = when {
+        mime.startsWith("image/") -> "Pictures/Badran"
+        mime.startsWith("video/") -> "Download/Badran"
+        mime.startsWith("audio/") -> "Music/Badran"
+        else -> FOLDER
+    }
+
     fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         "mp4" -> "video/mp4"
         "webm" -> "video/webm"
@@ -73,6 +84,25 @@ object MediaSaver {
 
     /** Publishes an already-open stream, for files we copy out of another app's folder. */
     fun publishStream(ctx: Context, name: String, mime: String, input: java.io.InputStream): Boolean =
+        try {
+            publishStreamInner(ctx, name, mime, input)
+        } catch (t: Throwable) {
+            // Never fail quietly: the screen says what happened and the log keeps the reason.
+            Diag.write(
+                ctx,
+                "SAVE",
+                "stream failed for " + name + " mime=" + mime + " folder=" + folderFor(mime) +
+                    ": " + t.javaClass.simpleName + ": " + (t.message ?: "")
+            )
+            false
+        }
+
+    private fun publishStreamInner(
+        ctx: Context,
+        name: String,
+        mime: String,
+        input: java.io.InputStream
+    ): Boolean {
         runCatching {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 val dir = File(
@@ -86,23 +116,43 @@ object MediaSaver {
                 return@runCatching true
             }
             val resolver = ctx.contentResolver
+            val folder = folderFor(mime)
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val collection = collectionFor(mime)
-            val uri = resolver.insert(collection, values) ?: return@runCatching false
-            resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
+            val uri = resolver.insert(collection, values) ?: run {
+                Diag.write(ctx, "SAVE", "insert returned null for " + name + " in " + folder)
+                return@runCatching false
+            }
+            val copied = runCatching {
+                resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) } != null
+            }.getOrElse { t ->
+                Diag.write(
+                    ctx,
+                    "SAVE",
+                    "copy failed for " + name + ": " + t.javaClass.simpleName + ": " + (t.message ?: "")
+                )
+                false
+            }
             resolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
                 null,
                 null
             )
+            if (!copied || !isReadable(ctx, uri)) {
+                Diag.write(ctx, "SAVE", "stream row not readable: " + uri + " copied=" + copied)
+                runCatching { resolver.delete(uri, null, null) }
+                return@runCatching false
+            }
+            Diag.write(ctx, "SAVE", "stream ok " + folder + "/" + name)
             true
         }.getOrDefault(false)
+    }
 
     fun renamePublic(ctx: Context, uriString: String?, newName: String) {
         if (uriString.isNullOrBlank()) return
@@ -149,7 +199,7 @@ object MediaSaver {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folderFor(mime))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val collection = collectionFor(mime)
@@ -169,7 +219,7 @@ object MediaSaver {
             runCatching { resolver.delete(uri, null, null) }
             return Published(src.absolutePath, null)
         }
-        return Published(FOLDER + "/" + name, uri.toString())
+        return Published(folderFor(mime) + "/" + name, uri.toString())
     }
 
     private fun publishLegacy(ctx: Context, src: File, name: String): String {

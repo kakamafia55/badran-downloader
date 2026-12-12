@@ -191,8 +191,8 @@ object Engine {
                 )
             }
             throw EngineError(
-                "This is a photo post, and Instagram didn't hand the image to the app. " +
-                    "Tap \"Open the story inside the app\" and save it from there.",
+                "This is a photo post. Tap \"Open it in the app\" - the post opens on the " +
+                    "platform's own page and the photo is saved from there.",
                 lastRaw
             )
         }
