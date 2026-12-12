@@ -776,7 +776,10 @@ private fun AppRoot(initialUrl: String?) {
                 collecting = false
                 collectUrl = null
                 runCatching { Diag.write(ctx, "COLLECT", "nothing captured for " + link.take(110)) }
-                error = emptyMessage ?: "Couldn't get the photos from this link."
+                error = emptyMessage ?: Lang.t(
+                    "This link gave the app no photos or videos. It may be private, or the app may not read it.",
+                    "الرابط ده مادّاش للتطبيق صور ولا فيديو. ممكن يكون خاص، أو التطبيق مش قادر يقراه."
+                )
             }
         }
     }
@@ -868,14 +871,17 @@ private fun AppRoot(initialUrl: String?) {
                 playlistLoading = false
                 entries.onSuccess { list ->
                     if (list.isEmpty()) {
-                        error = "This playlist is empty, or YouTube didn't list it."
+                        error = Lang.t(
+                        "This playlist is empty, or YouTube didn't list it.",
+                        "البلاي ليست فاضي، أو يوتيوب مقالش محتواه."
+                    )
                     } else {
                         playlist = list
                         playlistPicked = list.map { it.url }.toSet()
                     }
                 }
                 entries.onFailure {
-                    error = it.message ?: "Couldn't read this playlist"
+                    error = it.message ?: Lang.t("Couldn't read this playlist", "مقدرتش أقرا البلاي ليست")
                     errorDetail = (it as? EngineError)?.detail
                 }
             }
@@ -896,7 +902,10 @@ private fun AppRoot(initialUrl: String?) {
             }
             loading = false
             if (result == null) {
-                error = "The platform took too long to answer. Check your internet and try again."
+                error = Lang.t(
+                    "The platform took too long to answer. Check your internet and try again.",
+                    "المنصة اتأخرت في الرد. اتأكد من النت وجرب تاني."
+                )
                 errorDetail = null
                 return@launch
             }
@@ -917,7 +926,7 @@ private fun AppRoot(initialUrl: String?) {
                     errorDetail = null
                     startCollect(link)
                 } else {
-                    error = it.message ?: "Couldn't read this link"
+                    error = it.message ?: Lang.t("Couldn't read this link", "مقدرتش أقرا الرابط ده")
                     errorDetail = (it as? EngineError)?.detail
                     showErrorDetail = false
                 }
@@ -1968,6 +1977,9 @@ private fun PlatformIcon(platform: String, selected: Boolean, onClick: () -> Uni
     }
 }
 
+/** Account stories are kept but hidden: the platforms do not answer reliably yet. */
+private const val STORIES_UI = false
+
 @Composable
 private fun HomeScreen(
     url: String,
@@ -2118,23 +2130,27 @@ private fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                TextButton(
-                    onClick = onOpenStories,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onGloballyPositioned { storiesAnchor = it.boundsInWindow() }
-                ) {
-                    Text(
-                        Lang.t("Account stories", "ستوري حساب"),
-                        color = Violet,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                // Account stories are off the home screen until the platforms answer again;
+                // the whole path is still here behind this switch.
+                if (STORIES_UI) {
+                    TextButton(
+                        onClick = onOpenStories,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onGloballyPositioned { storiesAnchor = it.boundsInWindow() }
+                    ) {
+                        Text(
+                            Lang.t("Account stories", "ستوري حساب"),
+                            color = Violet,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
             val storiesAt = storiesAnchor
-            if (storiesOpen && storiesAt != null) {
+            if (STORIES_UI && storiesOpen && storiesAt != null) {
                 SharePopup(anchor = storiesAt, onDismiss = onCloseStories) {
                     Column(
                         Modifier
@@ -2373,7 +2389,12 @@ private fun HomeScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("Can't download this link", color = Color(0xFFFF9AAE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        Lang.t("Can't download this link", "مش قادر أحمّل الرابط ده"),
+                        color = Color(0xFFFF9AAE),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(error ?: "", color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
 

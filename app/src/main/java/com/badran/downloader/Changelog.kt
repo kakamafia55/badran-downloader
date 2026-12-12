@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.10"
+    const val VERSION = "1.5.11"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.11" -> listOf(
+            "Account stories are off the home screen for now. The code is still there, ready to come back the moment the platforms answer." to
+                "ستوري الحساب اتشال من الرئيسية مؤقتًا. الكود لسه موجود وجاهز يرجع أول ما المنصات تستجيب.",
+            "A link that gives nothing now says why it may have given nothing, and the failure messages are in Arabic too instead of English only." to
+                "الرابط اللي مفيش منه حاجة بقى يقول السبب المحتمل، ورسايل الفشل بقت بالعربي كمان مش إنجليزي بس."
+        )
         version == "1.5.10" -> listOf(
             "Instagram opens the story viewer itself now, so the app reads the picture the viewer draws instead of the profile: the size filter no longer throws the story away, and the highest-resolution copy is the one saved." to
                 "انستجرام بقى بيفتح عارض الستوري بنفسه، فالتطبيق بيقرا الصورة اللي العارض بيرسمها بدل البروفايل: فلتر المقاس مبقالوش بيرمي الستوري، وأعلى دقة هي اللي بتتحفظ.",
