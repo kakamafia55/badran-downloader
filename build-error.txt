@@ -1,5 +1,5 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/Links.kt:76:31 Smart cast to 'kotlin.String' is impossible, because 'first' is a public API property declared in different module.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/StoryPrep.kt:202:65 None of the following candidates is applicable:
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -32,5 +32,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 20s
+BUILD FAILED in 33s
 14 actionable tasks: 14 executed
