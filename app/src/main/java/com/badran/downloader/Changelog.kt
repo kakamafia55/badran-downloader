@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.1"
+    const val VERSION = "1.5.2"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.2" -> listOf(
+            "The direct download link is kept only for public platforms (YouTube, X, Pinterest). Instagram, Facebook and TikTok posts keep their own link instead, because their media address expires within hours." to
+                "رابط التحميل المباشر بقى بيتحفظ للمنصات العامة بس (يوتيوب و X وبينترست). منشورات انستجرام وفيسبوك وتيك توك بيفضل معاها لينك المنشور نفسه، لأن رابط الميديا بتاعهم بيخلص بعد ساعات.",
+            "Old saved links from earlier versions are cleaned up on the first open." to
+                "أي روابط قديمة متخزنة من نسخ سابقة بتتنضف أول ما التطبيق يفتح."
+        )
         version == "1.5.1" -> listOf(
             "A screen for your numbers: how many videos, photos and audio files you saved, the size of each kind and the total, with a bar for each one." to
                 "شاشة لأرقامك: كام فيديو وصورة وملف صوت حفظتهم، وحجم كل نوع والإجمالي، ومع كل نوع شريط بيوضح نسبته.",

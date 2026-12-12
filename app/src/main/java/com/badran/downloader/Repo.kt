@@ -62,6 +62,14 @@ object Repo {
 
     fun isYouTube(url: String) = platformOf(url) == "YouTube"
 
+    /**
+     * True for platforms whose media addresses are plain public URLs. Instagram, Facebook and
+     * TikTok hand out a signed address that dies within hours, so keeping it is useless and the
+     * post's own link is what gets stored instead.
+     */
+    fun keepsDirectLink(url: String): Boolean =
+        platformOf(url) !in setOf("Instagram", "Facebook", "TikTok")
+
     /** A file that is already on disk (a saved photo) still belongs in the downloads list. */
     fun recordSaved(
         ctx: Context,
@@ -104,7 +112,7 @@ object Repo {
             quality = quality,
             audioOnly = audioOnly,
             formatId = format?.id,
-            directUrl = info.previewUrl
+            directUrl = if (keepsDirectLink(info.url)) info.previewUrl else null
         )
         _items.value = listOf(item) + _items.value
         ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
@@ -316,6 +324,8 @@ object Repo {
             val list = ArrayList<DownloadItem>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
+                val storedUrl = o.optString("url")
+                val storedDirect = o.optString("directUrl").ifBlank { null }
                 list.add(
                     DownloadItem(
                         id = o.optString("id"),
@@ -334,7 +344,7 @@ object Repo {
                         error = o.optString("error").ifBlank { null },
                         savedTo = o.optString("savedTo").ifBlank { null },
                         contentUri = o.optString("contentUri").ifBlank { null },
-                        directUrl = o.optString("directUrl").ifBlank { null },
+                        directUrl = if (keepsDirectLink(storedUrl)) storedDirect else null,
                         createdAt = o.optLong("createdAt")
                     )
                 )

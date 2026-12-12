@@ -2176,7 +2176,7 @@ private fun ResultScreen(
                 }
             }
             val direct = info.previewUrl
-            if (direct != null) {
+            if (direct != null && Repo.keepsDirectLink(info.url)) {
                 TextButton(onClick = {
                     runCatching {
                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
