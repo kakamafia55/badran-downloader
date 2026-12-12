@@ -1,5 +1,6 @@
 gradle errors:
-e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/StoryScreen.kt:563:49 Syntax error: Property getter or setter expected.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1953:48 'fun Dp.toPx(): Float' cannot be called in this context with an implicit receiver. Use an explicit receiver if necessary.
+e: file:///home/runner/work/badran-downloader/badran-downloader/app/src/main/java/com/badran/downloader/MainActivity.kt:1953:69 'fun Dp.toPx(): Float' cannot be called in this context with an implicit receiver. Use an explicit receiver if necessary.
 * What went wrong:
 Execution failed for task ':app:compileReleaseKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
@@ -32,5 +33,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 26s
+BUILD FAILED in 30s
 14 actionable tasks: 14 executed
