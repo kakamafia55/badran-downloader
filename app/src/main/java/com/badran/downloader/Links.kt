@@ -25,9 +25,15 @@ object Links {
         "spotify.link", "link.medium.com", "pin.it", "redd.it"
     )
 
-    private const val UA =
+    private const val UA_MOBILE =
         "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/124.0.0.0 Mobile Safari/537.36"
+
+    private const val UA_DESKTOP =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/124.0.0.0 Safari/537.36"
+
+    private val UA = UA_MOBILE
 
     private val postPatterns = listOf(
         "https://www\\.instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+",
@@ -80,7 +86,12 @@ object Links {
         return Resolution(followed, scan.second)
     }
 
-    private fun follow(url: String, cookie: String?, timeoutMs: Int): String? = runCatching {
+    private fun follow(
+        url: String,
+        cookie: String?,
+        timeoutMs: Int,
+        userAgent: String = UA_MOBILE
+    ): String? = runCatching {
         var current = url
         var hops = 0
         while (hops < 6) {
@@ -89,7 +100,7 @@ object Links {
                 instanceFollowRedirects = false
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", UA)
+                setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
             }
@@ -107,14 +118,33 @@ object Links {
         current
     }.getOrNull()
 
-    /** Reads the page we landed on. Returns the post address, and whether it was a sign-in wall. */
-    private fun scanPage(url: String, cookie: String?, timeoutMs: Int): Pair<String?, Boolean> = runCatching {
+    /**
+     * Reads the page we landed on, first as a phone then as a desktop browser: Instagram
+     * answers the two differently. Returns the post address and whether it saw a sign-in wall.
+     */
+    private fun scanPage(url: String, cookie: String?, timeoutMs: Int): Pair<String?, Boolean> {
+        var wall = false
+        for (ua in listOf(UA_MOBILE, UA_DESKTOP)) {
+            val result = scanOnce(url, cookie, ua, timeoutMs)
+            val found = result.first
+            if (found != null) return found to result.second
+            wall = wall || result.second
+        }
+        return null to wall
+    }
+
+    private fun scanOnce(
+        url: String,
+        cookie: String?,
+        userAgent: String,
+        timeoutMs: Int
+    ): Pair<String?, Boolean> = runCatching {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
-            setRequestProperty("User-Agent", UA)
+            setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept", "text/html,application/xhtml+xml")
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
@@ -131,7 +161,10 @@ object Links {
             String(buffer, 0, total, Charsets.UTF_8)
         }
         conn.disconnect()
-        log?.invoke("scan " + status + " " + url + " bytes=" + body.length)
+        log?.invoke(
+            "scan " + status + " ua=" + (if (userAgent == UA_DESKTOP) "desktop" else "mobile") +
+                " " + url + " bytes=" + body.length
+        )
 
         // Pages embed links escaped ("https:\/\/..."), so normalise before looking.
         val text = body
