@@ -140,6 +140,34 @@ object Links {
         .replace("&amp;", "&")
 
     /** Every shape a post link hides in: meta tags, absolute urls, json fields, bare paths. */
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host?.lowercase() ?: "" }.getOrDefault("")
+
+    /** Which platform a host belongs to. A link from another family must never be used. */
+    private fun familyOf(host: String): String? = when {
+        host == "instagram.com" || host.endsWith(".instagram.com") || host == "ig.me" || host.endsWith(".ig.me") -> "instagram"
+        host == "facebook.com" || host.endsWith(".facebook.com") || host == "fb.watch" || host == "fb.me" -> "facebook"
+        host == "tiktok.com" || host.endsWith(".tiktok.com") -> "tiktok"
+        host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "youtube"
+        host == "twitter.com" || host == "x.com" || host.endsWith(".twitter.com") -> "twitter"
+        else -> null
+    }
+
+    /** Only a link from the same platform as the shared one is allowed through. */
+    private fun accept(candidate: String?, source: String): String? {
+        if (candidate.isNullOrBlank()) return null
+        val sourceFamily = familyOf(hostOf(source))
+        val candidateFamily = familyOf(hostOf(candidate))
+        if (sourceFamily == null || candidateFamily != sourceFamily) {
+            log?.invoke(
+                "rejected " + candidate.take(90) + " (family " + candidateFamily +
+                    " vs " + sourceFamily + ")"
+            )
+            return null
+        }
+        return candidate
+    }
+
     private fun findLink(text: String, url: String): String? {
         metaPatterns.firstNotNullOfOrNull { pattern ->
             pattern.find(text)?.groupValues?.get(1)?.takeIf { looksLikePost(it) }
