@@ -152,7 +152,7 @@ object Repo {
                         Diag.write(ctx, "RETRY", "attempt " + attempt + " for " + item.title.take(60))
                     }
                     update(id) { it.copy(status = DStatus.RUNNING, error = "Retrying…") }
-                    kotlinx.coroutines.delay(2500L * attempt)
+                    Thread.sleep(2500L * attempt)
                 }
             }
             val published = MediaSaver.publish(ctx, file)
