@@ -560,7 +560,7 @@ private const val CAPTURE_JS = "(function(){var out=[];try{" +
     "else if(!bad(s,w,h,'',true))out.push({u:s,t:'video',w:w,h:h});});" +
     "root.querySelectorAll('video source').forEach(function(v){" +
     "var s=v.src;if(!dlg&&!bad(s,0,0,'',false))out.push({u:s,t:'video',w:0,h:0});});" +
-    "}catch(e){}return JSON.stringify(out);})()""
+    "}catch(e){}return JSON.stringify(out);})()"
 
 /** Presses the account's story ring, which is the only way the viewer opens. */
 private const val OPEN_STORY_JS = "(function(){try{" +
