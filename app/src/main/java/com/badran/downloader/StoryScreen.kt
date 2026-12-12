@@ -7,6 +7,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,11 +36,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import com.badran.downloader.ui.Ink
 import com.badran.downloader.ui.TextMain
 import com.badran.downloader.ui.TextMuted
@@ -54,7 +63,7 @@ data class Captured(val url: String, val video: Boolean, val w: Int, val h: Int)
 /**
  * The platform page opened by the user, in the app's own browser, with the session he
  * already created. The page renders exactly as it does for him, and the app reads what it
- * rendered - the image or video address - then saves that. Nothing is fetched on his behalf.
+ * rendered, shows every item it found, and saves the one he picks.
  */
 @Composable
 fun StoryScreen(startUrl: String, onBack: () -> Unit) {
@@ -66,12 +75,14 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var webRef by remember { mutableStateOf<WebView?>(null) }
     var lastLogged by remember { mutableStateOf(-1) }
+    var picked by remember { mutableStateOf(-1) }
 
     fun add(url: String, video: Boolean, w: Int, h: Int) {
         val clean = url.trim()
         if (clean.isBlank() || clean.startsWith("data:")) return
         if (captured.size > 120) return
-        if (captured.any { it.url == clean }) return
+        val path = clean.substringBefore('?')
+        if (captured.any { it.url.substringBefore('?') == path }) return
         captured.add(Captured(clean, video, w, h))
         val videos = captured.count { it.video }
         if (captured.size != lastLogged) {
@@ -87,10 +98,27 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
         }
     }
 
-    fun best(): Captured? {
-        val videos = captured.filter { it.video }
-        if (videos.isNotEmpty()) return videos.maxByOrNull { it.w * it.h } ?: videos.first()
-        return captured.filterNot { it.video }.maxByOrNull { it.w * it.h } ?: captured.firstOrNull()
+    fun chosen(): Captured? = captured.getOrNull(picked)
+
+    fun saveAll() {
+        val items = captured.toList()
+        if (items.isEmpty()) return
+        saving = true
+        message = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                var ok = 0
+                items.forEachIndexed { i, item ->
+                    if (saveQuiet(ctx, item, i + 1)) ok++
+                }
+                ok
+            }
+            saving = false
+            message = Lang.t(
+                "Saved " + result + " of " + items.size + " to your gallery.",
+                "اتحفظ " + result + " من " + items.size + " في المعرض."
+            )
+        }
     }
 
     fun readPage(view: WebView?) {
@@ -135,21 +163,31 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
                 Text("< Back", color = TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
             Text(
-                Lang.t("Story", "الستوري"),
+                Lang.t("Post", "المنشور"),
                 color = TextMain,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 13.sp
             )
             Spacer(Modifier.weight(1f))
+            if (captured.size > 1) {
+                TextButton(onClick = { saveAll() }, enabled = !saving) {
+                    Text(
+                        Lang.t("SAVE ALL", "حفظ الكل"),
+                        color = Violet,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
             Button(
                 onClick = {
-                    val target = best()
+                    val target = chosen() ?: captured.firstOrNull()
                     if (target == null) {
                         message = Lang.t(
-                            "Nothing to save yet. Let the story play for a second, then tap DOWNLOAD.",
-                            "لسه مفيش حاجة تتحفظ. سيب الستوري تشتغل ثانية وبعدين اضغط تحميل."
+                            "Nothing to save yet. Let the post load, then tap SAVE.",
+                            "لسه مفيش حاجة تتحفظ. سيب المنشور يفتح وبعدين اضغط حفظ."
                         )
-                        runCatching { Diag.write(ctx, "STORY", "download tapped with nothing captured") }
+                        runCatching { Diag.write(ctx, "STORY", "save tapped with nothing captured") }
                         return@Button
                     }
                     saving = true
@@ -166,7 +204,7 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
                 modifier = Modifier.padding(4.dp)
             ) {
                 Text(
-                    if (saving) Lang.t("SAVING…", "بيتحفظ…") else Lang.t("DOWNLOAD", "تحميل"),
+                    if (saving) Lang.t("SAVING…", "بيتحفظ…") else Lang.t("SAVE", "حفظ"),
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -174,39 +212,92 @@ fun StoryScreen(startUrl: String, onBack: () -> Unit) {
             }
         }
         Text(
-            Lang.t(
-                "This is the platform's own page inside the app, opened by you. Play the story, then tap DOWNLOAD.",
-                "دي صفحة المنصة نفسها جوه التطبيق، وانت اللي فتحتها. شغّل الستوري وبعدين اضغط تحميل."
-            ),
+            if (captured.isEmpty()) {
+                Lang.t(
+                    "This is the platform's own page, opened by you. Let the post load.",
+                    "دي صفحة المنصة نفسها، وانت اللي فتحتها. سيب المنشور يفتح."
+                )
+            } else {
+                Lang.t(
+                    "Tap the one you want, then SAVE.",
+                    "دوس على اللي عايزه وبعدين حفظ."
+                )
+            },
             color = TextMuted,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-        )
-        Text(
-            if (captured.isEmpty()) {
-                Lang.t("Looking for the media on this page…", "بيدور على الميديا في الصفحة…")
-            } else {
-                Lang.t(
-                    captured.size.toString() + " ready to save",
-                    captured.size.toString() + " جاهزة للحفظ"
-                )
-            },
-            color = if (captured.isEmpty()) TextMuted else Color(0xFF4ADE80),
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
         )
         val hint = message
         if (hint != null) {
             Text(
                 hint,
-                color = if (hint.startsWith("Saved") || hint.startsWith("اتحفظت")) Color(0xFF4ADE80)
+                color = if (hint.startsWith("Saved") || hint.startsWith("اتحفظ")) Color(0xFF4ADE80)
                 else Color(0xFFFF9AAE),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
+        }
+        if (captured.isNotEmpty()) {
+            Text(
+                Lang.t(
+                    captured.size.toString() + " found · " + (picked + 1) + " selected",
+                    captured.size.toString() + " موجودة · المختار " + (picked + 1)
+                ),
+                color = Color(0xFF4ADE80),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                items(captured.size) { i ->
+                    val item = captured[i]
+                    val isPicked = i == picked
+                    Box(
+                        Modifier
+                            .padding(3.dp)
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .then(
+                                if (isPicked) Modifier.border(2.dp, Violet, RoundedCornerShape(10.dp))
+                                else Modifier
+                            )
+                            .clickable { picked = i }
+                    ) {
+                        AsyncImage(
+                            model = item.url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (item.video) {
+                            Text(
+                                "▶",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                        Text(
+                            (i + 1).toString(),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(3.dp)
+                        )
+                    }
+                }
+            }
         }
         if (loading) {
             LinearProgressIndicator(
@@ -296,10 +387,37 @@ private fun isImage(url: String): Boolean {
     return u.contains(".jpg") || u.contains(".jpeg") || u.contains(".webp") || u.contains("/o1/r/")
 }
 
+/** Saves one item without touching the screen, so a whole carousel can be written in turn. */
+private fun saveQuiet(ctx: Context, item: Captured, index: Int): Boolean {
+    val name = "badran_story_" + System.currentTimeMillis() + "_" + index + "." +
+        extensionOf(item.url, item.video)
+    var conn: HttpURLConnection? = null
+    return try {
+        conn = (URL(item.url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", Links.UA_DESKTOP)
+            setRequestProperty("Referer", "https://www.instagram.com/")
+        }
+        if (conn.responseCode !in 200..299) return false
+        conn.inputStream.use { input ->
+            MediaSaver.publishStream(ctx, name, MediaSaver.mimeOf(name), input)
+        }
+    } catch (t: Throwable) {
+        runCatching {
+            Diag.write(ctx, "STORY", "save " + index + " failed: " + t.javaClass.simpleName)
+        }
+        false
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
+
 /** Streams the address the page itself used straight into the gallery. */
 private fun save(ctx: Context, item: Captured): String {
-    val ext = extensionOf(item.url, item.video)
-    val name = "badran_story_" + System.currentTimeMillis() + "." + ext
+    val name = "badran_story_" + System.currentTimeMillis() + "." +
+        extensionOf(item.url, item.video)
     val mime = MediaSaver.mimeOf(name)
     var conn: HttpURLConnection? = null
     return try {

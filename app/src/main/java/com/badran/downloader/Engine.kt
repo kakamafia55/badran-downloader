@@ -158,9 +158,9 @@ object Engine {
         val photo = lastRaw.contains("no video formats", ignoreCase = true) ||
             lastRaw.contains("no formats", ignoreCase = true)
         if (photo) {
-            val code = Images.shortcodeFrom(lastRaw)
-            val images = Images.findAll(target, cookie, code = code)
-                .ifEmpty { Images.findAll(url, cookie, code = code) }
+            // Instagram's media endpoint answers with a login page, so the app doesn't wait on
+            // it: one plain read, then the in-app page, which is the path that works.
+            val images = Images.findAll(target, cookie).ifEmpty { Images.findAll(url, cookie) }
             if (images.isNotEmpty()) {
                 runCatching {
                     Diag.write(

@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.33"
+    const val VERSION = "1.3.34"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.34" -> listOf(
+            "Every photo and video the page carries now shows as a thumbnail. Tap the one you want, then SAVE - or SAVE ALL for the whole post." to
+                "كل صورة وفيديو في الصفحة بقت بتظهر كصورة صغيرة. دوس على اللي عايزه وبعدين حفظ، أو حفظ الكل للمنشور كله.",
+            "The app no longer waits on Instagram's media endpoint, which answers with a login page: a photo goes straight to the in-app page that works." to
+                "التطبيق مبقالوش بيستنى endpoint انستجرام اللي بيرد بصفحة تسجيل دخول: الصورة بتروح مباشرة لصفحة التطبيق اللي شغالة."
+        )
         version == "1.3.33" -> listOf(
             "Saving a photo now works: images go to Pictures/Badran, where Android allows them, and the file keeps its real format (png or jpg) instead of being renamed to jpg." to
                 "حفظ الصور بقى شغال: الصور بتروح Pictures/Badran لأن أندرويد بيرفض مجلد Download للصور، والملف بيفضل بصيغته الحقيقية (png أو jpg) بدل ما يتسمى jpg غلط.",
