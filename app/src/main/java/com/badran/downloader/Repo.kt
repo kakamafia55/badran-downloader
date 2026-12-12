@@ -51,7 +51,9 @@ object Repo {
             host.contains("instagram") -> "Instagram"
             host.contains("facebook") || host.contains("fb.watch") -> "Facebook"
             host.contains("youtube") || host.contains("youtu.be") -> "YouTube"
-            host.contains("twitter") || host.startsWith("x.") -> "X"
+            host.contains("twitter") || host == "x.com" || host.endsWith(".x.com") ||
+                host == "t.co" -> "X"
+            host.contains("pinterest") || host.contains("pin.it") -> "Pinterest"
             host.isBlank() -> "Link"
             else -> host.removePrefix("www.")
         }
@@ -125,15 +127,34 @@ object Repo {
         val item = _items.value.firstOrNull { it.id == id } ?: return
         update(id) { it.copy(status = DStatus.RUNNING, progress = 0f) }
         try {
-            val file = Engine.download(
-                url = item.url,
-                formatId = item.formatId,
-                audioOnly = item.audioOnly,
-                outDir = outputDir(ctx),
-                processId = id,
-                audioQuality = if (item.audioOnly) Prefs.audioQuality(ctx) else "Best",
-                onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
-            )
+            var attempt = 0
+            var file: File? = null
+            while (file == null) {
+                try {
+                    file = Engine.download(
+                        url = item.url,
+                        formatId = item.formatId,
+                        audioOnly = item.audioOnly,
+                        outDir = outputDir(ctx),
+                        processId = id,
+                        audioQuality = if (item.audioOnly) Prefs.audioQuality(ctx) else "Best",
+                        onProgress = { p, eta -> update(id) { it.copy(progress = p, etaSec = eta) } }
+                    )
+                } catch (t: Throwable) {
+                    attempt++
+                    val message = (t.message ?: "").lowercase()
+                    // A dropped connection is worth retrying; a refusal is not.
+                    val finalFailure = attempt >= 3 || message.contains("sign in") ||
+                        message.contains("not supported") || message.contains("private") ||
+                        message.contains("unavailable") || message.contains("no video")
+                    if (finalFailure) throw t
+                    runCatching {
+                        Diag.write(ctx, "RETRY", "attempt " + attempt + " for " + item.title.take(60))
+                    }
+                    update(id) { it.copy(status = DStatus.RUNNING, error = "Retrying…") }
+                    kotlinx.coroutines.delay(2500L * attempt)
+                }
+            }
             val published = MediaSaver.publish(ctx, file)
             copyToChosenFolder(ctx, file)
             update(id) {

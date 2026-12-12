@@ -282,6 +282,52 @@ object Engine {
         return MediaInfo(url, title, uploader, thumb, duration, videoList, audioList)
     }
 
+    data class PlaylistEntry(val url: String, val title: String, val seconds: Int)
+
+    /**
+     * Lists what a playlist holds without downloading anything: flat-playlist answers in
+     * seconds even for hundreds of videos, because it never resolves a single format.
+     */
+    fun playlist(url: String): List<PlaylistEntry> {
+        runCatching { ensureReady(BadranAppHolder.ctx) }
+        val request = YoutubeDLRequest(url)
+        request.addOption("--flat-playlist")
+        request.addOption("--no-warnings")
+        request.addOption("-J")
+        val response = try {
+            YoutubeDL.getInstance().execute(request)
+        } catch (t: Throwable) {
+            val raw = t.message ?: "unknown error"
+            throw EngineError(friendlyMessage(raw, Repo.platformOf(url)), raw)
+        }
+        val root = try {
+            JSONObject(response.out)
+        } catch (t: Throwable) {
+            throw EngineError("This playlist couldn't be read.", response.err.ifBlank { response.out })
+        }
+        val entries = root.optJSONArray("entries") ?: return emptyList()
+        val out = mutableListOf<PlaylistEntry>()
+        for (i in 0 until entries.length()) {
+            val e = entries.optJSONObject(i) ?: continue
+            val id = e.optString("id")
+            val link = e.optString("url").ifBlank {
+                if (id.isBlank()) "" else "https://www.youtube.com/watch?v=" + id
+            }
+            if (link.isBlank()) continue
+            out.add(
+                PlaylistEntry(
+                    url = link,
+                    title = e.optString("title").ifBlank { "Video " + (i + 1) },
+                    seconds = e.optInt("duration", 0)
+                )
+            )
+        }
+        runCatching {
+            Diag.write(BadranAppHolder.ctx, "PLAYLIST", "entries=" + out.size + " for " + url.take(90))
+        }
+        return out
+    }
+
     /** Downloads one item. Returns the finished file. progress is 0..100, eta in seconds. */
     fun download(
         url: String,
@@ -340,6 +386,9 @@ object Engine {
             }
         }
 
+        // 1080 / 720 / 480 are fixed heights, whatever formats the post happens to offer.
+        val preset = formatId?.takeIf { it.startsWith("q:") }?.removePrefix("q:")?.toIntOrNull()
+
         fun buildRequest(
             id: String?,
             audio: Boolean,
@@ -369,6 +418,15 @@ object Engine {
                         else -> "0"
                     }
                     request.addOption("--audio-quality", bitrate)
+                }
+                preset != null && preset > 0 -> {
+                    request.addOption(
+                        "-f",
+                        "bv*[height<=" + preset + "]+ba/b[height<=" + preset +
+                            "][vcodec!=none]/b[vcodec!=none]/b"
+                    )
+                    request.addOption("--merge-output-format", "mp4")
+                    request.addOption("--remux-video", "mp4")
                 }
                 progressive -> {
                     // One file that already carries both tracks: no merge needed.

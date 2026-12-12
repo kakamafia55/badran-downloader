@@ -157,7 +157,9 @@ object Links {
         host == "facebook.com" || host.endsWith(".facebook.com") || host == "fb.watch" || host == "fb.me" -> "facebook"
         host == "tiktok.com" || host.endsWith(".tiktok.com") -> "tiktok"
         host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "youtube"
-        host == "twitter.com" || host == "x.com" || host.endsWith(".twitter.com") -> "twitter"
+        host == "twitter.com" || host == "x.com" || host.endsWith(".twitter.com") ||
+            host.endsWith(".x.com") || host == "t.co" -> "twitter"
+        host == "pinterest.com" || host.endsWith(".pinterest.com") || host == "pin.it" -> "pinterest"
         else -> null
     }
 

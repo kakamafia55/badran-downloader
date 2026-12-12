@@ -2,13 +2,25 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.37"
+    const val VERSION = "1.4.0"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.4.0" -> listOf(
+            "Pick the quality before downloading: 1080p, 720p, 480p or MP3 only." to
+                "اختار الجودة قبل التحميل: 1080p أو 720p أو 480p أو MP3 بس.",
+            "YouTube playlists: paste a playlist link and the app lists every video, with ticks, so you can download the ones you want or all of them." to
+                "قوائم تشغيل يوتيوب: الصق لينك القائمة والتطبيق يعرض كل فيديو بعلامات اختيار، تنزل اللي عايزه أو كله.",
+            "More than one link at a time goes into a queue and downloads in order." to
+                "أكتر من لينك مرة واحدة بيدخلوا طابور وبينزلوا بالترتيب.",
+            "A dropped connection retries by itself up to three times instead of failing." to
+                "لو النت قطع، التحميل بيعيد المحاولة لوحده لحد 3 مرات بدل ما يفشل.",
+            "X (Twitter) and Pinterest links are supported." to
+                "لينكات X (تويتر) وبينترست بقت مدعومة."
+        )
         version == "1.3.37" -> listOf(
             "The little bar under the name is now the start of a light that runs around BADRAN DOWNLOADER, over and over, for as long as the app is open." to
                 "الشرطة الصغيرة تحت الاسم بقت بداية ضوء بيلف حوالين BADRAN DOWNLOADER، مرارًا، طول ما التطبيق فاتح.",

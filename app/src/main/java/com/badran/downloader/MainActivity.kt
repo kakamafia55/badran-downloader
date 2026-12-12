@@ -695,6 +695,9 @@ private fun AppRoot(initialUrl: String?) {
     var collecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var grabMessage by remember { mutableStateOf<String?>(null) }
+    var playlist by remember { mutableStateOf<List<Engine.PlaylistEntry>?>(null) }
+    var playlistPicked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playlistLoading by remember { mutableStateOf(false) }
 
     fun startCollect(link: String) {
         collectUrl = link
@@ -764,6 +767,31 @@ private fun AppRoot(initialUrl: String?) {
             selected = cached.second.videoFormats.firstOrNull()
             audioOnly = false
             loading = false
+            return
+        }
+        if (Repo.isYouTube(link) && (link.contains("list=") || link.contains("/playlist"))) {
+            loading = true
+            playlistLoading = true
+            error = null
+            scope.launch {
+                val entries = withContext(Dispatchers.IO) {
+                    runCatching { Engine.playlist(link) }
+                }
+                loading = false
+                playlistLoading = false
+                entries.onSuccess { list ->
+                    if (list.isEmpty()) {
+                        error = "This playlist is empty, or YouTube didn't list it."
+                    } else {
+                        playlist = list
+                        playlistPicked = list.map { it.url }.toSet()
+                    }
+                }
+                entries.onFailure {
+                    error = it.message ?: "Couldn't read this playlist"
+                    errorDetail = (it as? EngineError)?.detail
+                }
+            }
             return
         }
         scope.launch {
@@ -1136,6 +1164,46 @@ private fun AppRoot(initialUrl: String?) {
             }
 
             val currentInfo = info
+            val list = playlist
+            if (list != null) {
+                PlaylistSheet(
+                    entries = list,
+                    picked = playlistPicked,
+                    onToggle = { link ->
+                        playlistPicked =
+                            if (playlistPicked.contains(link)) playlistPicked - link
+                            else playlistPicked + link
+                    },
+                    onAll = { playlistPicked = list.map { it.url }.toSet() },
+                    onNone = { playlistPicked = emptySet() },
+                    onDownload = {
+                        val chosen = list.filter { playlistPicked.contains(it.url) }
+                        val preset = MediaFormat("q:1080", "1080p", "mp4", null, "fixed", false)
+                        chosen.forEach { entry ->
+                            Repo.enqueue(
+                                ctx = ctx,
+                                info = MediaInfo(
+                                    url = entry.url,
+                                    title = entry.title,
+                                    uploader = "YouTube",
+                                    thumbnail = null,
+                                    durationSec = entry.seconds,
+                                    videoFormats = listOf(preset),
+                                    audioFormats = emptyList()
+                                ),
+                                format = preset,
+                                audioOnly = false,
+                                quality = "1080p"
+                            )
+                        }
+                        playlist = null
+                        playlistPicked = emptySet()
+                        tab = 1
+                    },
+                    onDismiss = { playlist = null }
+                )
+            }
+
             if (showQuality && currentInfo != null) {
                 QualitySheet(
                     info = currentInfo,
@@ -3060,6 +3128,106 @@ private fun StorageScreen(
 }
 
 @Composable
+private fun PlaylistSheet(
+    entries: List<Engine.PlaylistEntry>,
+    picked: Set<String>,
+    onToggle: (String) -> Unit,
+    onAll: () -> Unit,
+    onNone: () -> Unit,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Surface1)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Text(
+                Lang.t("Playlist", "قائمة التشغيل"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextMain
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                Lang.t(
+                    entries.size.toString() + " videos · " + picked.size + " selected",
+                    entries.size.toString() + " فيديو · اخترت " + picked.size
+                ),
+                fontSize = 11.sp,
+                color = TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(10.dp))
+            Row {
+                TextButton(onClick = onAll) {
+                    Text(Lang.t("Select all", "تحديد الكل"), color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = onNone) {
+                    Text(Lang.t("Clear", "إلغاء التحديد"), color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                items(entries.size) { i ->
+                    val e = entries[i]
+                    val on = picked.contains(e.url)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (on) Violet.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable { onToggle(e.url) }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (on) "✓" else "○",
+                            color = if (on) Violet else TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            e.title,
+                            color = TextMain,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onDownload,
+                enabled = picked.isNotEmpty(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    Lang.t(
+                        "Download selected (" + picked.size + ")",
+                        "تحميل المختار (" + picked.size + ")"
+                    ),
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QualitySheet(
     info: MediaInfo,
     selected: MediaFormat?,
@@ -3100,6 +3268,53 @@ private fun QualitySheet(
                 color = TextMuted,
                 fontWeight = FontWeight.SemiBold
             )
+            Spacer(Modifier.height(12.dp))
+
+            Row(Modifier.fillMaxWidth()) {
+                listOf(1080, 720, 480).forEach { height ->
+                    val active = !audioOnly && selected?.id == "q:" + height
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (active) Violet else Color.White.copy(alpha = 0.07f)
+                            )
+                            .clickable {
+                                onPickFormat(
+                                    MediaFormat("q:" + height, height.toString() + "p", "mp4", null, "fixed", false)
+                                )
+                            }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            height.toString() + "p",
+                            color = if (active) Color.White else TextMain,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (audioOnly) Violet else Color.White.copy(alpha = 0.07f))
+                        .clickable { onPickAudio() }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "MP3",
+                        color = if (audioOnly) Color.White else TextMain,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
             Spacer(Modifier.height(14.dp))
 
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
