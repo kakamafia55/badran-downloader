@@ -2,16 +2,16 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.14"
+    const val VERSION = "1.3.15"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
-        version == "1.3.14" -> listOf(
-            "Long-press a download for Instagram story and Facebook story hand-off, shown only when that app is installed." to
-                "دوسة مطوّلة على أي تحميل فيها ستوري انستجرام وستوري فيسبوك، وبتظهر بس لو التطبيق متسطّب.",
+        version == "1.3.15" -> listOf(
+            "Sharing opens a small sheet inside the app with WhatsApp, Instagram story, Facebook story and TikTok, each sent the way that app expects." to
+                "المشاركة بقت شيت جوه التطبيق فيه واتساب وستوري انستجرام وستوري فيسبوك وتيك توك، وكل واحد بيتبعت بالطريقة اللي بيطلبها.",
             "Share links are followed to the real post with a plain web request only - the app never opens the platform inside itself." to
                 "لينكات الشير بتتوصل للبوست الحقيقي بطلب ويب عادي بس - التطبيق مش بيفتح المنصة جوه نفسه أبدًا.",
             "Copyright line at the end of Settings, with the year taken from the phone." to

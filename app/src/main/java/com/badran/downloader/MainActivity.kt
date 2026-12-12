@@ -88,6 +88,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -233,44 +234,96 @@ private fun appInstalled(ctx: android.content.Context, pkg: String): Boolean =
 private const val IG_PACKAGE = "com.instagram.android"
 private const val FB_PACKAGE = "com.facebook.katana"
 
-/** True when the device can take a story hand-off for that platform. */
-private fun storyAvailable(ctx: android.content.Context, platform: String): Boolean = when (platform) {
-    "Instagram" -> appInstalled(ctx, IG_PACKAGE)
-    "Facebook" -> appInstalled(ctx, FB_PACKAGE)
-    else -> false
-}
+/** Which hand-off a target needs: a plain send, or one of the story extras. */
+private const val TIKTOK_PACKAGE = "com.zhiliaoapp.musically"
 
-/**
- * Stories don't take a normal share: each platform has its own extra that turns the send
- * into an "add to story" hand-off. Nothing is posted by us - the platform's own editor opens.
- */
-private fun shareStory(ctx: android.content.Context, item: DownloadItem, platform: String) {
+private fun shareToPackage(
+    ctx: android.content.Context,
+    item: DownloadItem,
+    pkg: String,
+    storyExtra: String? = null
+) {
     val payload = sharePayload(ctx, item) ?: return
-    val pkg = when (platform) {
-        "Instagram" -> IG_PACKAGE
-        "Facebook" -> FB_PACKAGE
-        else -> return
-    }
-    if (!appInstalled(ctx, pkg)) return
     val intent = Intent(Intent.ACTION_SEND).apply {
         setPackage(pkg)
         type = payload.mime
         putExtra(Intent.EXTRA_STREAM, payload.uri)
+        putExtra(Intent.EXTRA_TITLE, payload.name)
         clipData = android.content.ClipData.newRawUri(payload.name, payload.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        when (platform) {
-            "Instagram" -> putExtra("com.instagram.share.ADD_TO_STORY", true)
-            "Facebook" -> putExtra("com.facebook.stories.ADD_TO_STORY", true)
-        }
+        if (storyExtra != null) putExtra(storyExtra, true)
     }
-    runCatching {
-        ctx.grantUriPermission(pkg, payload.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
+    runCatching { ctx.grantUriPermission(pkg, payload.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     val ok = runCatching {
         ctx.startActivity(intent)
         true
     }.getOrDefault(false)
-    Diag.write(ctx, "SHARE", "story intent -> " + pkg + " type=" + payload.mime + " ok=" + ok)
+    Diag.write(
+        ctx,
+        "SHARE",
+        "to=" + pkg + " type=" + payload.mime + " extra=" + (storyExtra ?: "-") + " ok=" + ok
+    )
+    if (!ok) {
+        // No activity took it: fall back to the system chooser so nothing dies silently.
+        shareItem(ctx, item)
+    }
+}
+
+private fun shareStory(ctx: android.content.Context, item: DownloadItem, platform: String) {
+    when (platform) {
+        "Instagram" -> shareToPackage(ctx, item, IG_PACKAGE, "com.instagram.share.ADD_TO_STORY")
+        "Facebook" -> shareToPackage(ctx, item, FB_PACKAGE, "com.facebook.stories.ADD_TO_STORY")
+    }
+}
+
+/** Launcher icon of an installed app, drawn to a bitmap for the in-app share sheet. */
+private fun appIconBitmap(ctx: android.content.Context, pkg: String): androidx.compose.ui.graphics.ImageBitmap? =
+    runCatching {
+        val drawable = ctx.packageManager.getApplicationIcon(pkg)
+        val size = 144
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        bitmap.asImageBitmap()
+    }.getOrNull()
+
+/** One app button in the in-app share sheet. */
+@Composable
+private fun ShareAppButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.ImageBitmap?,
+    fallback: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Column(
+        Modifier.width(72.dp).clip(RoundedCornerShape(16.dp)).clickable { onClick() }.padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (icon != null) {
+            androidx.compose.foundation.Image(
+                bitmap = icon,
+                contentDescription = label,
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+            )
+        } else {
+            Box(
+                Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(fallback, contentDescription = label, tint = TextMuted, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            fontSize = 9.5.sp,
+            color = TextMuted,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
 }
 
 private fun shareItem(ctx: android.content.Context, item: DownloadItem) {
@@ -1740,6 +1793,7 @@ private fun DownloadsScreen(
     var renameTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    var shareTarget by remember { mutableStateOf<DownloadItem?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun kindOf(item: DownloadItem): String {
@@ -1824,7 +1878,7 @@ private fun DownloadsScreen(
                     item = item,
                     onClick = { onPlay(item) },
                     onLongClick = { sheetItem = item },
-                    onShare = if (item.status == DStatus.DONE) ({ onShare(item) }) else null,
+                    onShare = if (item.status == DStatus.DONE) ({ shareTarget = item }) else null,
                     onRetry = if (item.status == DStatus.FAILED) ({ onRetry(item) }) else null
                 )
             }
@@ -1860,19 +1914,7 @@ private fun DownloadsScreen(
                 if (sheetTarget.status == DStatus.DONE) {
                     SheetAction(Icons.Filled.Share, Lang.t("Share", "مشاركة")) {
                         sheetItem = null
-                        onShare(sheetTarget)
-                    }
-                    if (!sheetTarget.audioOnly && storyAvailable(ctx, "Instagram")) {
-                        SheetAction(Icons.Filled.CameraAlt, Lang.t("Instagram story", "ستوري انستجرام")) {
-                            sheetItem = null
-                            shareStory(ctx, sheetTarget, "Instagram")
-                        }
-                    }
-                    if (!sheetTarget.audioOnly && storyAvailable(ctx, "Facebook")) {
-                        SheetAction(Icons.Filled.CameraAlt, Lang.t("Facebook story", "ستوري فيسبوك")) {
-                            sheetItem = null
-                            shareStory(ctx, sheetTarget, "Facebook")
-                        }
+                        shareTarget = sheetTarget
                     }
                 }
                 SheetAction(Icons.Filled.ContentCopy, Lang.t("Copy link", "نسخ اللينك")) {
@@ -1897,6 +1939,76 @@ private fun DownloadsScreen(
                 SheetAction(Icons.Filled.Delete, Lang.t("Delete", "حذف"), danger = true) {
                     deleteTarget = sheetTarget
                     sheetItem = null
+                }
+            }
+        }
+    }
+
+    val sharing = shareTarget
+    if (sharing != null) {
+        val apps = listOf(
+            Triple("whatsapp", "com.whatsapp", Lang.t("WhatsApp", "واتساب")),
+            Triple("instagram", IG_PACKAGE, Lang.t("Instagram", "انستجرام")),
+            Triple("facebook", FB_PACKAGE, Lang.t("Facebook", "فيسبوك")),
+            Triple("tiktok", TIKTOK_PACKAGE, "TikTok")
+        ).filter { (_, pkg, _) -> appInstalled(ctx, pkg) }
+        ModalBottomSheet(
+            onDismissRequest = { shareTarget = null },
+            sheetState = sheetState,
+            containerColor = Surface1,
+            contentColor = TextMain
+        ) {
+            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 26.dp)) {
+                Text(
+                    Lang.t("Share to", "شارك على"),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    sharing.title,
+                    fontSize = 11.sp,
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    apps.forEach { (key, pkg, label) ->
+                        ShareAppButton(
+                            label = label,
+                            icon = appIconBitmap(ctx, pkg),
+                            fallback = Icons.Filled.Share
+                        ) {
+                            shareTarget = null
+                            when (key) {
+                                "whatsapp" -> shareToPackage(ctx, sharing, pkg)
+                                "instagram" -> if (sharing.audioOnly) {
+                                    shareToPackage(ctx, sharing, pkg)
+                                } else {
+                                    shareToPackage(
+                                        ctx, sharing, pkg,
+                                        "com.instagram.share.ADD_TO_STORY"
+                                    )
+                                }
+                                "facebook" -> if (sharing.audioOnly) {
+                                    shareToPackage(ctx, sharing, pkg)
+                                } else {
+                                    shareToPackage(
+                                        ctx, sharing, pkg,
+                                        "com.facebook.stories.ADD_TO_STORY"
+                                    )
+                                }
+                                else -> shareToPackage(ctx, sharing, pkg)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SheetAction(Icons.Filled.Share, Lang.t("Other apps", "تطبيقات أخرى")) {
+                    shareTarget = null
+                    onShare(sharing)
                 }
             }
         }
