@@ -374,14 +374,22 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
     }
 
     LaunchedEffect(url) {
-        repeat(25) {
-            delay(1000)
+        repeat(28) {
+            delay(700)
+            // The page answers within a second or two when it answers at all, so the loop
+            // leaves the moment something lands instead of waiting the whole window out.
+            if (captured.isNotEmpty()) return@LaunchedEffect
             val view = web.value ?: return@repeat
             runCatching {
                 view.evaluateJavascript(CAPTURE_JS) { raw ->
                     runCatching {
                         val text = JSONTokener(raw ?: "").nextValue() as? String ?: return@runCatching
                         val arr = JSONTokener(text).nextValue() as? JSONArray ?: return@runCatching
+                        if (arr.length() > 0) {
+                            runCatching {
+                                Diag.write(BadranAppHolder.ctx, "COLLECT", "attempt items=" + arr.length())
+                            }
+                        }
                         for (i in 0 until arr.length()) {
                             val o = arr.optJSONObject(i) ?: continue
                             val u = o.optString("u")
@@ -418,7 +426,46 @@ fun HiddenCollector(url: String, onUpdate: (List<Captured>) -> Unit) {
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
+
+                    override fun onPageFinished(view: WebView?, u: String?) {
+                        runCatching {
+                            Diag.write(
+                                context,
+                                "COLLECT",
+                                "loaded url=" + (u ?: "?") + " title=" + (view?.title ?: "?")
+                            )
+                        }
+                        runCatching {
+                            view?.evaluateJavascript(PAGE_JS) { raw ->
+                                runCatching {
+                                    Diag.write(context, "COLLECT", "page " + (raw ?: "?"))
+                                }
+                            }
+                        }
+                    }
                 }
+
+                // The saved session has to be in this WebView's cookie jar before it asks for
+                // the page, or Instagram answers with a profile or a login wall.
+                var cookieCount = 0
+                runCatching {
+                    val header = Cookies.cookieHeader(context, "instagram.com")
+                    if (!header.isNullOrBlank()) {
+                        val jar = CookieManager.getInstance()
+                        jar.setAcceptCookie(true)
+                        header.split(";").forEach { pair ->
+                            val name = pair.substringBefore("=").trim()
+                            val value = pair.substringAfter("=", "").trim()
+                            if (name.isNotBlank()) {
+                                jar.setCookie("https://www.instagram.com", name + "=" + value)
+                                jar.setCookie("https://instagram.com", name + "=" + value)
+                                cookieCount++
+                            }
+                        }
+                        jar.flush()
+                    }
+                }
+                runCatching { Diag.write(context, "COLLECT", "session cookies set=" + cookieCount) }
                 web.value = this
                 loadUrl(url)
             }
@@ -456,6 +503,15 @@ private const val CAPTURE_JS = "(function(){var out=[];try{" +
     "root.querySelectorAll('video source').forEach(function(v){" +
     "if(!bad(v.src,0,0,''))out.push({u:v.src,t:'video',w:0,h:0});});" +
     "}catch(e){}return JSON.stringify(out);})()"
+
+/** What the page actually built, so an empty capture can be explained from the log. */
+private const val PAGE_JS = "(function(){try{return JSON.stringify({" +
+    "a:document.querySelectorAll('article').length," +
+    "d:document.querySelectorAll('[role=\\\"dialog\\\"]').length," +
+    "v:document.querySelectorAll('video').length," +
+    "i:document.querySelectorAll('img').length," +
+    "login:location.href.indexOf('accounts/login')>=0," +
+    "u:location.href});}catch(e){return 'err';}})()"
 
 /** Page furniture: avatars, icons and the tiny renditions a page also ships. */
 fun isChrome(url: String): Boolean {

@@ -249,6 +249,19 @@ class MainActivity : FragmentActivity() {
  * the stories page, a full link is taken as it is. Anything else returns null so the screen
  * can say what it wants instead of opening a page that cannot exist.
  */
+private fun storiesPage(platform: String, input: String): String? {
+    val raw = input.trim()
+    if (raw.isEmpty()) return null
+    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+    val name = raw.trimStart('@').trim().trimEnd('/')
+    if (!name.matches(Regex("[A-Za-z0-9._]{1,40}"))) return null
+    return when (platform) {
+        "Facebook" -> "https://www.facebook.com/stories/" + name + "/"
+        "TikTok" -> "https://www.tiktok.com/@" + name
+        else -> "https://www.instagram.com/stories/" + name + "/"
+    }
+}
+
 private fun storyPage(input: String): String? {
     val raw = input.trim()
     if (raw.isEmpty()) return null
@@ -738,6 +751,9 @@ private fun AppRoot(initialUrl: String?) {
     var playlistQuality by remember { mutableStateOf("1080") }
     var searchOpen by remember { mutableStateOf(false) }
     var storiesOpen by remember { mutableStateOf(false) }
+    var storiesPlatform by remember { mutableStateOf("") }
+    var storiesName by remember { mutableStateOf("") }
+    var storiesNote by remember { mutableStateOf<String?>(null) }
     var previewUrl by remember { mutableStateOf<String?>(null) }
     var previewTitle by remember { mutableStateOf("") }
     var clipPromptDone by remember { mutableStateOf(false) }
@@ -750,7 +766,7 @@ private fun AppRoot(initialUrl: String?) {
         collecting = true
         runCatching { Diag.write(ctx, "COLLECT", "start " + link.take(110)) }
         scope.launch {
-            delay(24000)
+            delay(18000)
             if (collecting && found.isEmpty()) {
                 collecting = false
                 collectUrl = null
@@ -800,6 +816,27 @@ private fun AppRoot(initialUrl: String?) {
     }
 
     fun probe(target: String) {
+        val typed = target.trim()
+        // A name on its own is not a link: it is an account, and the stories page is what
+        // the user means. Without this the engine is handed "name" and answers "not a URL".
+        if (typed.isNotEmpty() && !typed.contains(".") && !typed.contains("/") &&
+            !typed.contains(" ") && typed.matches(Regex("@?[A-Za-z0-9._]{1,40}"))
+        ) {
+            val page = storyPage(typed)
+            if (page != null) {
+                url = page
+                error = null
+                runCatching { Diag.write(ctx, "STORY", "bare name in the link box -> " + page) }
+                startCollect(
+                    page,
+                    Lang.t(
+                        "This account has no active story right now.",
+                        "الحساب ده مالوش ستوري نشط دلوقتي."
+                    )
+                )
+                return
+            }
+        }
         val link = firstUrl(target)
         if (link.isBlank()) return
         url = link
@@ -1089,7 +1126,50 @@ private fun AppRoot(initialUrl: String?) {
                         },
                         engineVersion = engineVersion,
                         onOpenSearch = { searchOpen = true },
-                        onOpenStories = { storiesOpen = true },
+                        onOpenStories = {
+                            storiesOpen = !storiesOpen
+                            storiesNote = null
+                        },
+                        storiesOpen = storiesOpen,
+                        storiesPlatform = storiesPlatform,
+                        storiesName = storiesName,
+                        storiesNote = storiesNote,
+                        onPickStoriesPlatform = {
+                            storiesPlatform = it
+                            storiesNote = null
+                        },
+                        onStoriesName = { storiesName = it },
+                        onCloseStories = {
+                            storiesOpen = false
+                            storiesPlatform = ""
+                            storiesName = ""
+                            storiesNote = null
+                        },
+                        onStartStories = {
+                            val page = storiesPage(storiesPlatform, storiesName)
+                            if (page == null) {
+                                storiesNote = Lang.t(
+                                    "Type the account name without spaces, or paste the full link.",
+                                    "اكتب اسم الحساب من غير مسافات، أو الصق الرابط كامل."
+                                )
+                            } else {
+                                val platform = storiesPlatform
+                                storiesNote = null
+                                storiesOpen = false
+                                storiesName = ""
+                                runCatching {
+                                    Diag.write(ctx, "STORY", platform + " " + page)
+                                }
+                                error = null
+                                startCollect(
+                                    page,
+                                    Lang.t(
+                                        "No stories came from this account. Check the name, or that the account has an active story.",
+                                        "مفيش ستوري طلعت من الحساب ده. اتأكد من الاسم، أو إن الحساب عنده ستوري نشط."
+                                    )
+                                )
+                            }
+                        },
                         onPlay = { playing = it }
                     )
 
@@ -1382,7 +1462,7 @@ private fun AppRoot(initialUrl: String?) {
         )
     }
 
-    if (storiesOpen) {
+    if (false) {
         StoriesDialog(
             onClose = { storiesOpen = false },
             onGo = { typed ->
@@ -1395,8 +1475,8 @@ private fun AppRoot(initialUrl: String?) {
                     startCollect(
                         link,
                         Lang.t(
-                            "No stories showed up for this account. Check the name, or that the account has a story right now.",
-                            "مفيش ستوري ظاهرة للحساب ده. اتأكد من الاسم، أو إن الحساب عنده ستوري دلوقتي."
+                            "This account has no active story right now. If it does, open Instagram once in the app and try again.",
+                            "الحساب ده مالوش ستوري نشط دلوقتي. لو عنده، افتح انستجرام مرة من التطبيق وجرب تاني."
                         )
                     )
                 } else {
@@ -1786,8 +1866,18 @@ private fun HomeScreen(
     onDownloadPicked: () -> Unit = {},
     grabMessage: String? = null,
     onOpenSearch: () -> Unit = {},
-    onOpenStories: () -> Unit = {}
+    onOpenStories: () -> Unit = {},
+    storiesOpen: Boolean = false,
+    storiesPlatform: String = "",
+    storiesName: String = "",
+    storiesNote: String? = null,
+    onPickStoriesPlatform: (String) -> Unit = {},
+    onStoriesName: (String) -> Unit = {},
+    onStartStories: () -> Unit = {},
+    onCloseStories: () -> Unit = {}
 ) {
+    var storiesAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -1900,13 +1990,121 @@ private fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                TextButton(onClick = onOpenStories, modifier = Modifier.weight(1f)) {
+                TextButton(
+                    onClick = onOpenStories,
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { storiesAnchor = it.boundsInWindow() }
+                ) {
                     Text(
                         Lang.t("Account stories", "ستوري حساب"),
                         color = Violet,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            val storiesAt = storiesAnchor
+            if (storiesOpen && storiesAt != null) {
+                SharePopup(anchor = storiesAt, onDismiss = onCloseStories) {
+                    Column(
+                        Modifier
+                            .width(300.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Surface1)
+                            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+                            .padding(14.dp)
+                    ) {
+                        if (storiesPlatform.isBlank()) {
+                            Text(
+                                Lang.t("Where are the stories?", "الستوري على أنهي منصة؟"),
+                                color = TextMain,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            listOf("Instagram", "Facebook", "TikTok").forEach { platform ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.06f))
+                                        .clickable { onPickStoriesPlatform(platform) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        platform,
+                                        color = TextMain,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    storiesPlatform,
+                                    color = Violet,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = onCloseStories) {
+                                    Text(
+                                        Lang.t("Change", "غيّر"),
+                                        color = TextMuted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedTextField(
+                                value = storiesName,
+                                onValueChange = onStoriesName,
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        Lang.t("@account or a full link", "@الحساب أو رابط كامل"),
+                                        color = TextMuted,
+                                        fontSize = 11.5.sp
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Violet,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+                                    focusedContainerColor = Ink,
+                                    unfocusedContainerColor = Ink,
+                                    focusedTextColor = TextMain,
+                                    unfocusedTextColor = TextMain
+                                )
+                            )
+                            val note = storiesNote
+                            if (note != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(note, color = Color(0xFFFF9AAE), fontSize = 10.5.sp)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = onStartStories,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    Lang.t("Collect stories", "اجمع الستوري"),
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

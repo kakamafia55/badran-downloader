@@ -2,13 +2,25 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.6"
+    const val VERSION = "1.5.8"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.8" -> listOf(
+            "Account stories open as a card right above the button: pick Instagram, Facebook or TikTok first, then type the account name (with or without @) or paste the full link, and the app collects from that platform." to
+                "ستوري الحساب بقى كارت فوق الزرار: اختار انستجرام أو فيسبوك أو تيك توك الأول، وبعدها اكتب اسم الحساب (بـ@ أو من غيرها) أو الصق الرابط كامل، والتطبيق يجمع من المنصة دي.",
+            "The stories page now gets your saved session before it loads, and Diagnostics records the page address, its title and what the page actually drew - so an empty result can be traced." to
+                "صفحة الستوري بقت بتاخد جلستك قبل ما تتحمل، والتشخيص بيسجل عنوان الصفحة وعنوانها اللي ظاهر وإيه اللي الصفحة رسمته فعلاً - فالنتيجة الفاضية بقى ليها تفسير."
+        )
+        version == "1.5.7" -> listOf(
+            "Type an account name in the link box and the app opens that account's stories, instead of telling you the name is not a link." to
+                "لو كتبت اسم حساب في خانة اللينك، التطبيق بيفتح ستوري الحساب ده على طول، بدل ما يقولك إن الاسم مش رابط.",
+            "Stories are listed the moment they appear instead of waiting out the whole window, and the message when there is nothing says the account has no active story." to
+                "الستوري بيظهر أول ما يتلقط بدل ما يستنى المدة كلها، والرسالة لما مفيش حاجة بتقول إن الحساب مالوش ستوري نشط."
+        )
         version == "1.5.6" -> listOf(
             "Account stories build the page from the name you type, and accept a full stories link pasted instead. A name that cannot be one is refused with a line, not opened." to
                 "ستوري الحساب بيبني الصفحة من الاسم اللي تكتبه، وبيقبل رابط ستوري كامل لو لصقته. والاسم اللي مش صالح بيترفض برسالة بدل ما يفتح صفحة.",
