@@ -13,7 +13,12 @@ import java.net.URL
 object Links {
 
     /** Where a link ended up, and whether the platform answered with a sign-in wall. */
-    data class Resolution(val url: String, val loginWall: Boolean = false)
+    data class Resolution(
+        val url: String,
+        val loginWall: Boolean = false,
+        /** The link this resolution started from, so a target can never outlive its request. */
+        val origin: String = ""
+    )
 
     /** Diagnostics sink, set by the engine so every step lands in the log. */
     var log: ((String) -> Unit)? = null
@@ -76,24 +81,24 @@ object Links {
 
     /** Follows the link to its final address. Returns the input unchanged when it can't. */
     fun resolveDetailed(url: String, cookie: String? = null, timeoutMs: Int = 8000): Resolution {
-        if (!url.startsWith("http")) return Resolution(url)
-        if (!looksRedirect(url)) return Resolution(url)
+        if (!url.startsWith("http")) return Resolution(url, origin = url)
+        if (!looksRedirect(url)) return Resolution(url, origin = url)
         log?.invoke("start " + url + " cookie=" + (if (cookie.isNullOrBlank()) "none" else "yes"))
         val raw = follow(url, cookie, timeoutMs) ?: url
         // A redirect that lands on another platform is not this post: keep the shared link.
         val followed = if (raw == url || accept(raw, url) != null) raw else url
         if (!looksRedirect(followed)) {
             log?.invoke("resolved by redirect -> " + followed)
-            return Resolution(followed)
+            return Resolution(followed, origin = url)
         }
         val scan = scanPage(followed, cookie, timeoutMs)
         val found = scan.first
         if (found != null) {
             log?.invoke("resolved by page scan -> " + found)
-            return Resolution(found)
+            return Resolution(found, origin = url)
         }
         log?.invoke("page scan found nothing (loginWall=" + scan.second + ")")
-        return Resolution(followed, scan.second)
+        return Resolution(followed, scan.second, origin = url)
     }
 
     private fun follow(

@@ -12,6 +12,12 @@ class BadranApp : Application() {
         // Everything heavy (yt-dlp, ffmpeg, saved downloads) is prepared off the main thread.
         Thread({
             runCatching { warmLockAvailability(this) }
+            runCatching {
+                val pruned = Cookies.pruneInvalid(this)
+                if (pruned.isNotEmpty()) {
+                    Diag.write(this, "COOKIES", "pruned invalid session: " + pruned.joinToString(","))
+                }
+            }
             runCatching { Repo.load(this) }
             runCatching { Engine.ensureReady(this) }
         }, "badran-warmup").apply { isDaemon = true }.start()

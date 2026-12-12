@@ -893,6 +893,17 @@ private fun AppRoot(initialUrl: String?) {
                         loading = loading,
                         error = error,
                         onProbe = { if (!downloadMany(url)) probe(url) },
+                        onOpenStory = {
+                            val platform = Repo.platformOf(url)
+                            if (platform == "Instagram" || platform == "Facebook") {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(ctx, StoryActivity::class.java)
+                                            .putExtra(StoryActivity.EXTRA_URL, url)
+                                    )
+                                }
+                            }
+                        },
                         onPaste = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -1017,7 +1028,7 @@ private fun AppRoot(initialUrl: String?) {
                         onSignOut = { platform ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
-                                    Cookies.hostFor(platform)?.let { Cookies.clear(ctx, it) }
+                                    Cookies.hostFor(platform)?.let { Cookies.clearSession(ctx, it) }
                                 }
                                 connected = withContext(Dispatchers.IO) {
                                     listOfNotNull(
@@ -1310,7 +1321,8 @@ private fun HomeScreen(
     onUseClipboard: () -> Unit,
     batchInfo: String?,
     engineVersion: String,
-    onPlay: (DownloadItem) -> Unit
+    onPlay: (DownloadItem) -> Unit,
+    onOpenStory: (() -> Unit)? = null
 ) {
     Column(
         Modifier
@@ -1466,6 +1478,24 @@ private fun HomeScreen(
                     Text("Can't download this link", color = Color(0xFFFF9AAE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(error ?: "", color = TextMuted, fontSize = 11.5.sp, lineHeight = 17.sp)
+                    if (onOpenStory != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = onOpenStory,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                        ) {
+                            Text(
+                                Lang.t(
+                                    "Open the story inside the app",
+                                    "افتح الستوري جوه التطبيق"
+                                ),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                     if (errorDetail != null) {
                         Spacer(Modifier.height(2.dp))
                         TextButton(onClick = onToggleDetails) {

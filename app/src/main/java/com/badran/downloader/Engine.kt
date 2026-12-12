@@ -117,7 +117,16 @@ object Engine {
         }
         Links.log = { line -> runCatching { Diag.write(BadranAppHolder.ctx, "LINK", line) } }
         val resolution = Links.resolveDetailed(url, cookie)
-        val target = resolution.url
+        // A target that belongs to a different link is never used: every attempt starts here.
+        val target = if (resolution.origin.isEmpty() || resolution.origin == url) resolution.url else url
+        runCatching {
+            Diag.write(
+                AppHolder(),
+                "LINK",
+                "probe src=" + url.take(120) + " target=" + target.take(120) +
+                    " same=" + (target == url)
+            )
+        }
         // Order: the resolved post link first, then the original share link as the engine sees it.
         val attempts = if (target != url) listOf(target, url) else listOf(url)
         var lastRaw = ""

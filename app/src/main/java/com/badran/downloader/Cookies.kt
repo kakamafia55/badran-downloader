@@ -105,9 +105,49 @@ object Cookies {
         file(ctx, host).delete()
     }
 
+    /**
+     * Signing out has to leave nothing behind: the saved file goes, and so does the WebView's
+     * own copy of the session, otherwise the next sign-in page opens already signed in.
+     */
+    fun clearSession(ctx: Context, host: String) {
+        clear(ctx, host)
+        runCatching {
+            val manager = CookieManager.getInstance()
+            val urls = listOf("https://www.$host/", "https://$host/", "https://m.$host/")
+            val names = urls.flatMap { url ->
+                (manager.getCookie(url) ?: "").split(";")
+                    .map { it.trim().substringBefore("=").trim() }
+                    .filter { it.isNotEmpty() }
+            }.distinct()
+            names.forEach { name ->
+                urls.forEach { url ->
+                    manager.setCookie(url, name + "=; Max-Age=0; Path=/")
+                    manager.setCookie(url, name + "=; Max-Age=0; Path=/; Domain=." + host)
+                }
+            }
+            manager.flush()
+        }
+    }
+
     /** Removes every saved platform session. */
     fun clearAll(ctx: Context) {
-        listOf("instagram.com", "facebook.com", "tiktok.com").forEach { clear(ctx, it) }
+        listOf("instagram.com", "facebook.com", "tiktok.com").forEach { clearSession(ctx, it) }
+    }
+
+    /**
+     * A saved file with no real session cookie in it is dead weight on the device.
+     * Runs at launch, so an expired or half-written session never stays behind.
+     */
+    fun pruneInvalid(ctx: Context): List<String> {
+        val removed = mutableListOf<String>()
+        listOf("instagram.com", "facebook.com", "tiktok.com").forEach { host ->
+            val f = file(ctx, host)
+            if (f.exists() && !signedIn(ctx, host)) {
+                f.delete()
+                removed += host
+            }
+        }
+        return removed
     }
 
     fun hostFor(platform: String): String? = when (platform) {

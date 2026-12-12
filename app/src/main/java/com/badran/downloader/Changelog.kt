@@ -2,13 +2,21 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.3.29"
+    const val VERSION = "1.3.30"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.3.30" -> listOf(
+            "Signing out now deletes the saved session file and the browser copy of it, and a session that is no longer valid is removed when the app starts." to
+                "تسجيل الخروج بقى بيمسح ملف الجلسة ونسخة المتصفح كمان، وأي جلسة باطلة بتتمسح أول ما التطبيق يفتح.",
+            "When a story can't be read, a button opens it inside the app on your tap, and you can save it from there. Nothing is opened without you asking." to
+                "لما الستوري ما يتقريش، فيه زرار بيفتحها جوه التطبيق لما تطلبه، وتقدر تحفظها من هناك. مفيش حاجة بتتفتح من غير طلبك.",
+            "Every attempt starts from the link you shared: a target from an earlier link is never reused." to
+                "كل محاولة بتبدأ من اللينك اللي انت شاركته، ومفيش هدف قديم بيتعاد استخدامه."
+        )
         version == "1.3.29" -> listOf(
             "Instagram sign-in: the engine now sends the same browser identity the session was created with, so a saved session is accepted instead of refused." to
                 "تسجيل دخول انستجرام: المحرك بقى بيبعت نفس هوية المتصفح اللي الجلسة اتعملت بيه، فالجلسة المحفوظة بتتقبل بدل ما تترفض.",
