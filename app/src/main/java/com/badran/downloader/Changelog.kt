@@ -2,13 +2,19 @@ package com.badran.downloader
 
 /** The running version, and the short list of what changed in it. */
 object AppInfo {
-    const val VERSION = "1.5.4"
+    const val VERSION = "1.5.5"
 }
 
 object Changelog {
 
     /** Shown once per version, right after the app opens on the new build. */
     fun notes(version: String): List<Pair<String, String>> = when {
+        version == "1.5.5" -> listOf(
+            "Account stories now read the page the same way a photo post does: the app opens the account's stories page with your session, off screen, and lists everything it finds." to
+                "ستوري الحساب بقى بيقرا الصفحة بنفس طريقة منشور الصور: التطبيق بيفتح صفحة ستوري الحساب بجلستك، من غير ما يعرضها، وبيعرض كل اللي لقاه.",
+            "When nothing shows up, the message says so plainly instead of asking you to sign in again." to
+                "لما مفيش حاجة تظهر، الرسالة بتقول كده بوضوح بدل ما تطلب منك تسجل دخول تاني."
+        )
         version == "1.5.4" -> listOf(
             "The stray NUMBERS label is gone from the Stats screen, and the duplicate STORAGE and STATUSES labels that sat above their own titles are gone too." to
                 "اتشالت كلمة NUMBERS الزيادة من شاشة الإحصائيات، وكمان STORAGE و STATUSES اللي كانوا مكررين فوق عناوينهم.",

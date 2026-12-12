@@ -709,18 +709,20 @@ private fun AppRoot(initialUrl: String?) {
     var previewTitle by remember { mutableStateOf("") }
     var clipPromptDone by remember { mutableStateOf(false) }
 
-    fun startCollect(link: String) {
+    fun startCollect(link: String, emptyMessage: String? = null) {
         collectUrl = link
         found = emptyList()
         picked = emptySet()
         grabMessage = null
         collecting = true
+        runCatching { Diag.write(ctx, "COLLECT", "start " + link.take(110)) }
         scope.launch {
             delay(24000)
             if (collecting && found.isEmpty()) {
                 collecting = false
                 collectUrl = null
-                error = "Couldn't get the photos from this link."
+                runCatching { Diag.write(ctx, "COLLECT", "nothing captured for " + link.take(110)) }
+                error = emptyMessage ?: "Couldn't get the photos from this link."
             }
         }
     }
@@ -1176,8 +1178,17 @@ private fun AppRoot(initialUrl: String?) {
                 HiddenCollector(
                     url = collectorUrl,
                     onUpdate = { list ->
+                        if (list.isNotEmpty() && collecting) {
+                            collecting = false
+                            runCatching {
+                                Diag.write(
+                                    ctx,
+                                    "COLLECT",
+                                    "captured=" + list.size + " from " + collectorUrl.take(110)
+                                )
+                            }
+                        }
                         found = list
-                        if (list.isNotEmpty() && collecting) collecting = false
                     }
                 )
             }
@@ -1345,33 +1356,17 @@ private fun AppRoot(initialUrl: String?) {
                 storiesOpen = false
                 val user = typed.trim().trimStart('@').trim()
                 if (user.isNotBlank()) {
-                    loading = true
+                    val link = "https://www.instagram.com/stories/" + user + "/"
+                    runCatching { Diag.write(ctx, "STORY", "account=" + user + " url=" + link) }
                     error = null
-                    scope.launch {
-                        val entries = withContext(Dispatchers.IO) {
-                            runCatching {
-                                Engine.playlist("https://www.instagram.com/stories/" + user + "/")
-                            }
-                        }
-                        loading = false
-                        entries.onSuccess { list ->
-                            if (list.isEmpty()) {
-                                error = Lang.t(
-                                    "This account has no stories right now.",
-                                    "الحساب ده مفيش عليه ستوري دلوقتي."
-                                )
-                            } else {
-                                playlist = list
-                                playlistPicked = list.map { it.url }.toSet()
-                            }
-                        }
-                        entries.onFailure {
-                            error = it.message ?: Lang.t(
-                                "Couldn't read this account's stories.",
-                                "معرفتش أقرا ستوري الحساب ده."
-                            )
-                        }
-                    }
+                    // The same off-screen page read that already works for photo posts.
+                    startCollect(
+                        link,
+                        Lang.t(
+                            "No stories showed up for this account. Check the name, or that the account has a story right now.",
+                            "مفيش ستوري ظاهرة للحساب ده. اتأكد من الاسم، أو إن الحساب عنده ستوري دلوقتي."
+                        )
+                    )
                 }
             }
         )
