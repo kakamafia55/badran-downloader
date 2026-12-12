@@ -32,5 +32,5 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	... 2 more
 
 
-BUILD FAILED in 29s
+BUILD FAILED in 26s
 14 actionable tasks: 14 executed
